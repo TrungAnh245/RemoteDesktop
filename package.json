@@ -1,0 +1,20 @@
+{
+  "name": "remote-desktop",
+  "version": "0.1.0",
+  "description": "Điều khiển máy tính từ xa giữa các máy của chính mình qua Tailscale (kiểu AnyDesk)",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/"
+  },
+  "author": "khoidv1",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "@nut-tree-fork/nut-js": "^4.2.0"
+  }
+}
