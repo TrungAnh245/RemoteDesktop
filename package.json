@@ -5,7 +5,16 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-timeout=20000 test/*.test.js"
+    "test": "node --test --test-timeout=20000 test/*.test.js",
+    "dist": "electron-builder --win"
+  },
+  "build": {
+    "appId": "net.vcslab.remotedesktop",
+    "productName": "Remote Desktop",
+    "files": ["src/**/*", "package.json"],
+    "win": {
+      "target": "nsis"
+    }
   },
   "author": "khoidv1",
   "license": "MIT",
