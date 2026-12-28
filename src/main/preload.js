@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   hostStartSignaling: (ip) => ipcRenderer.invoke('host-start-signaling', ip),
   hostSignalingOut: (msg) => ipcRenderer.send('host-signaling-out', msg),
   onSignalingIn: (cb) => ipcRenderer.on('signaling-in', (_e, msg) => cb(msg)),
+  onSignalingError: (cb) => ipcRenderer.on('signaling-error', (_e, m) => cb(m)),
 
   // Host input injection
   injectControl: (evt, hostW, hostH) =>

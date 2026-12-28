@@ -51,6 +51,17 @@ test('reject khi không có ai nghe, trong thời hạn', async () => {
   assert.ok(Date.now() - start < 3000, 'phải thất bại nhanh, không treo');
 });
 
+test('bind trùng cổng -> ready reject và onError được gọi, không ném', async () => {
+  const s1 = startSignalingServer(HOST, 0, {});
+  const port = await s1.ready;
+  let errored = false;
+  const s2 = startSignalingServer(HOST, port, { onError: () => { errored = true; } });
+  await assert.rejects(s2.ready);
+  assert.ok(errored, 'onError phải được gọi');
+  s1.close();
+  s2.close();
+});
+
 function waitFor(cond, timeoutMs = 2000) {
   return new Promise((resolve, reject) => {
     const t0 = Date.now();

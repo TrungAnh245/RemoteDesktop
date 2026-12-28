@@ -35,6 +35,10 @@
     #myip { font-size: 12px; color: #9aa0a6; }
     #stage { flex: 1; display: none; background: black; }
     #remoteVideo { width: 100%; height: 100%; object-fit: contain; background: black; }
+    #hostActive {
+      flex: 1; display: none; flex-direction: column; align-items: center;
+      justify-content: center; gap: 18px; text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -60,12 +64,19 @@
     <video id="remoteVideo" autoplay playsinline></video>
   </div>
 
+  <div id="hostActive">
+    <h1>Đang chia sẻ màn hình</h1>
+    <p id="hostInfo">Chờ máy điều khiển kết nối…</p>
+    <button id="btnStopHost">Dừng chia sẻ</button>
+  </div>
+
   <div id="status">Sẵn sàng.</div>
 
   <!-- Thứ tự phụ thuộc: shared/pure trước, rồi orchestration. Script thường (không module). -->
   <script src="../shared/protocol.js"></script>
   <script src="./signaling-client.js"></script>
   <script src="./control-capture.js"></script>
+  <script src="./ice-queue.js"></script>
   <script src="./key-hook.js"></script>
   <script src="./peer-host.js"></script>
   <script src="./peer-viewer.js"></script>

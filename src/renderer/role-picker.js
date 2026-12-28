@@ -5,10 +5,16 @@
   const statusEl = document.getElementById('status');
   const pickerEl = document.getElementById('picker');
   const stageEl = document.getElementById('stage');
+  const hostActiveEl = document.getElementById('hostActive');
 
   function setStatus(text) { statusEl.textContent = text; }
-  function showStage() { pickerEl.style.display = 'none'; stageEl.style.display = 'block'; }
-  function showPicker() { stageEl.style.display = 'none'; pickerEl.style.display = 'flex'; }
+  function showStage() { pickerEl.style.display = 'none'; hostActiveEl.style.display = 'none'; stageEl.style.display = 'block'; }
+  function showHostActive(info) {
+    pickerEl.style.display = 'none'; stageEl.style.display = 'none';
+    hostActiveEl.style.display = 'flex';
+    if (info) document.getElementById('hostInfo').textContent = info;
+  }
+  function showPicker() { stageEl.style.display = 'none'; hostActiveEl.style.display = 'none'; pickerEl.style.display = 'flex'; }
 
   // Hiển thị IP Tailscale của máy này trên thẻ Host.
   (async () => {
@@ -22,9 +28,12 @@
   document.getElementById('btnHost').addEventListener('click', async () => {
     const ip = await window.api.getTailscaleIp();
     if (!ip) { setStatus('Lỗi: không tìm thấy địa chỉ Tailscale. Hãy bật Tailscale.'); return; }
-    setStatus(`Đang chia sẻ màn hình. Chờ máy điều khiển kết nối tới ${ip}…`);
-    showStage();
-    startHostPeer({ setStatus, showPicker, ip });
+    showHostActive(`Chờ máy điều khiển kết nối tới ${ip}…`);
+    startHostPeer({ setStatus: (t) => { setStatus(t); showHostActive(t); }, showPicker, ip });
+  });
+
+  document.getElementById('btnStopHost').addEventListener('click', () => {
+    window.location.reload(); // dừng chia sẻ: trả về trạng thái sạch
   });
 
   document.getElementById('btnViewer').addEventListener('click', () => {

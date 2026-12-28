@@ -7,14 +7,23 @@ const { WebSocketServer } = require('ws');
 // the host and the one connected viewer.
 //
 // startSignalingServer(ip, port, { onMessage }) -> { send(msg), close() }
-function startSignalingServer(ip, port, { onMessage } = {}) {
+function startSignalingServer(ip, port, { onMessage, onError } = {}) {
   const wss = new WebSocketServer({ host: ip, port });
   let client = null;
 
-  // Promise giải quyết khi server đã lắng nghe, trả về cổng thực tế.
-  const ready = new Promise((resolve) => {
-    wss.on('listening', () => resolve(wss.address().port));
+  // Handler 'error' thường trực: WebSocketServer là EventEmitter, 'error' không
+  // ai nghe sẽ bị ném lại -> sập tiến trình main. Route về onError thay vì sập.
+  wss.on('error', (err) => {
+    if (onError) onError(err);
   });
+
+  // Promise: resolve khi đã lắng nghe (trả cổng), reject nếu bind lỗi.
+  const ready = new Promise((resolve, reject) => {
+    wss.on('listening', () => resolve(wss.address().port));
+    wss.on('error', (err) => reject(err));
+  });
+  // Nuốt lỗi "unhandled rejection" nếu không ai await ready.
+  ready.catch(() => {});
 
   wss.on('connection', (ws) => {
     client = ws;

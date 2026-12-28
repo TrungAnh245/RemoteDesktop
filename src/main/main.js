@@ -36,14 +36,20 @@ ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);
 
 // Host renderer owns the WebRTC peer; main owns the socket server and input
 // injection. Renderer calls these to run signaling and to inject control.
-ipcMain.handle('host-start-signaling', (_evt, ip) => {
+ipcMain.handle('host-start-signaling', async (_evt, ip) => {
   if (hostServer) hostServer.close();
   injector = injector || createInjector();
   hostServer = startSignalingServer(ip, SIGNALING_PORT, {
-    // Forward signaling messages up to the host renderer.
     onMessage: (msg) => mainWindow.webContents.send('signaling-in', msg),
+    onError: (err) => mainWindow.webContents.send('signaling-error', String(err && err.message || err)),
   });
-  return true;
+  try {
+    await hostServer.ready; // chờ bind thật sự; ném nếu lỗi (vd cổng bận)
+    return { ok: true };
+  } catch (err) {
+    hostServer = null;
+    return { ok: false, error: `Không mở được cổng ${SIGNALING_PORT}: ${err && err.message || err}` };
+  }
 });
 
 ipcMain.on('host-signaling-out', (_evt, msg) => {

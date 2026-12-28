@@ -18,6 +18,7 @@
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const dc = pc.createDataChannel('control');
     pc.addTransceiver('video', { direction: 'recvonly' });
+    const iceBuf = IceQueue.createCandidateBuffer();
 
     const video = document.getElementById('remoteVideo');
     let detachCapture = null;
@@ -37,8 +38,14 @@
       }
     };
 
-    signaling.onAnswer(async (desc) => { await pc.setRemoteDescription(desc); });
-    signaling.onCandidate(async (cand) => { try { await pc.addIceCandidate(cand); } catch {} });
+    signaling.onAnswer(async (desc) => {
+      await pc.setRemoteDescription(desc);
+      iceBuf.markReady((c) => pc.addIceCandidate(c).catch(() => {}));
+    });
+    signaling.onCandidate((cand) => {
+      // Đệm candidate tới trước khi answer được set, tránh rớt.
+      iceBuf.offer(cand, (c) => pc.addIceCandidate(c).catch(() => {}));
+    });
     signaling.onError(() => setStatus('Lỗi kênh signaling.'));
 
     dc.onopen = () => {

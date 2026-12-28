@@ -22,6 +22,14 @@
     return { x: clamp01(px / contentW), y: clamp01(py / contentH) };
   }
 
+  // Số notch cuộn: scale deltaY của bánh xe về đơn vị cuộn, giữ hướng, tối
+  // thiểu 1 khi khác 0 (gửi ±1 thô khiến cuộn gần như bất động trên host).
+  function scrollSteps(delta) {
+    const n = Math.round(delta / 40);
+    if (n !== 0) return n;
+    return delta > 0 ? 1 : delta < 0 ? -1 : 0;
+  }
+
   const DOM_BUTTON = { 0: 'left', 1: 'middle', 2: 'right' };
 
   // Gắn bắt chuột + phím thường lên <video>; gọi send(evt) theo giao thức.
@@ -34,9 +42,11 @@
     };
     const onDown = (e) => { e.preventDefault(); send({ t: 'mb', button: DOM_BUTTON[e.button] || 'left', down: true }); };
     const onUp = (e) => { e.preventDefault(); send({ t: 'mb', button: DOM_BUTTON[e.button] || 'left', down: false }); };
-    const onWheel = (e) => { e.preventDefault(); send({ t: 'scroll', dx: Math.sign(e.deltaX), dy: Math.sign(e.deltaY) }); };
+    const onWheel = (e) => { e.preventDefault(); send({ t: 'scroll', dx: scrollSteps(e.deltaX), dy: scrollSteps(e.deltaY) }); };
     const onContext = (e) => e.preventDefault();
-    const onKeyDown = (e) => { e.preventDefault(); send({ t: 'key', code: e.code, down: true }); };
+    // Bỏ qua auto-repeat: host tự lặp phím khi đang giữ (pressKey không nhả).
+    // Cũng tránh Alt kẹt sau Alt+Tab do DOM bắn thêm keydown không có keyup.
+    const onKeyDown = (e) => { if (e.repeat) return; e.preventDefault(); send({ t: 'key', code: e.code, down: true }); };
     const onKeyUp = (e) => { e.preventDefault(); send({ t: 'key', code: e.code, down: false }); };
 
     video.addEventListener('mousemove', onMove);
@@ -59,5 +69,6 @@
   }
 
   exports.normalizePointer = normalizePointer;
+  exports.scrollSteps = scrollSteps;
   exports.attachControlCapture = attachControlCapture;
 });

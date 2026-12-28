@@ -5,7 +5,12 @@
   const RTC_CONFIG = { iceServers: [] };
 
   async function startHostPeer({ setStatus, showPicker, ip }) {
-    await window.api.hostStartSignaling(ip);
+    const res = await window.api.hostStartSignaling(ip);
+    if (res && res.ok === false) {
+      setStatus(res.error || 'Không mở được cổng chia sẻ.');
+      showPicker();
+      return;
+    }
 
     const sourceId = await window.api.captureScreenSource();
     if (!sourceId) {
@@ -31,10 +36,15 @@
     const hostH = settings.height || window.screen.height;
 
     let pc = null;
+    let iceBuf = null;
+
+    window.api.onSignalingError((m) => setStatus(`Lỗi signaling: ${m}`));
 
     window.api.onSignalingIn(async (msg) => {
       if (msg.kind === 'offer') {
+        if (pc) { try { pc.close(); } catch {} } // đóng kết nối cũ khi viewer nối lại
         pc = new RTCPeerConnection(RTC_CONFIG);
+        iceBuf = IceQueue.createCandidateBuffer();
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
 
         pc.onicecandidate = (ev) => {
@@ -58,9 +68,11 @@
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         window.api.hostSignalingOut({ kind: 'answer', data: pc.localDescription });
+        iceBuf.markReady((c) => pc.addIceCandidate(c).catch(() => {}));
         setStatus('Đã có máy điều khiển kết nối.');
-      } else if (msg.kind === 'candidate' && pc) {
-        try { await pc.addIceCandidate(msg.data); } catch {}
+      } else if (msg.kind === 'candidate') {
+        // Đệm candidate nếu tới trước khi set remote description.
+        if (iceBuf) iceBuf.offer(msg.data, (c) => pc.addIceCandidate(c).catch(() => {}));
       }
     });
 

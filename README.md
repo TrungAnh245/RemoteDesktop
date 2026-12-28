@@ -57,7 +57,9 @@ npm run dist   # tạo installer NSIS cho Windows (cần electron-builder)
 - **Màn hình UAC và màn hình khóa** của host không chụp được (secure desktop).
 - Phím hệ thống đặc biệt (Alt+Tab, phím Windows…) được chuyển tiếp **best-effort**
   qua Electron `globalShortcut`: báo theo tổ hợp (không có auto-repeat), và vài tổ
-  hợp bị Windows giữ cứng có thể không bắt được.
+  hợp bị Windows giữ cứng có thể không bắt được. `globalShortcut` có phạm vi toàn
+  hệ thống: khi đang kết nối, các tổ hợp bị chặn (vd Alt+Tab) cũng không dùng được
+  trên chính máy điều khiển cho tới khi bấm "Dừng" / đóng kết nối.
 - Chỉ **màn hình chính** của host được chia sẻ.
 - Chỉ một máy điều khiển tại một thời điểm. Không truyền file/clipboard/âm thanh.
 
