@@ -15,4 +15,9 @@ contextBridge.exposeInMainWorld('api', {
   // Host input injection
   injectControl: (evt, hostW, hostH) =>
     ipcRenderer.send('inject-control', { evt, hostW, hostH }),
+
+  // Viewer: chặn + nhận tổ hợp phím OS-giành
+  enableKeyCapture: (list) => ipcRenderer.send('enable-key-capture', list),
+  disableKeyCapture: () => ipcRenderer.send('disable-key-capture'),
+  onGlobalShortcut: (cb) => ipcRenderer.on('global-shortcut', (_e, combo) => cb(combo)),
 });

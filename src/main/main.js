@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, globalShortcut } = require('electron');
 const path = require('path');
 
 const { findTailscaleIp } = require('./tailscale');
@@ -60,7 +60,27 @@ ipcMain.handle('capture-screen-source', async () => {
   return sources.length ? sources[0].id : null;
 });
 
+// ---- Viewer: chặn + chuyển tiếp tổ hợp phím OS-giành qua globalShortcut ----
+ipcMain.on('enable-key-capture', (_evt, list) => {
+  globalShortcut.unregisterAll();
+  for (const combo of list) {
+    try {
+      globalShortcut.register(combo, () => {
+        if (mainWindow) mainWindow.webContents.send('global-shortcut', combo);
+      });
+    } catch {
+      // Một số tổ hợp bị Windows giữ cứng — bỏ qua, ghi nhận hạn chế ở README.
+    }
+  }
+});
+
+ipcMain.on('disable-key-capture', () => {
+  globalShortcut.unregisterAll();
+});
+
 app.whenReady().then(createWindow);
+
+app.on('will-quit', () => globalShortcut.unregisterAll());
 
 app.on('window-all-closed', () => {
   if (hostServer) hostServer.close();
