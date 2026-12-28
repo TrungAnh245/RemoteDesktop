@@ -1,5 +1,71 @@
 'use strict';
-// Triển khai đầy đủ ở Task 6/7/8. Stub để scaffold (Task 1) nạp được.
-export function startViewerPeer() {
-  throw new Error('startViewerPeer chưa được cài đặt (Task 6)');
-}
+
+// Renderer classic script. Phụ thuộc global: SignalingClient, Protocol, ControlCapture.
+(function (global) {
+  const RTC_CONFIG = { iceServers: [] }; // Tailscale lo mạng; không STUN/TURN.
+
+  async function startViewerPeer({ setStatus, showStage, showPicker, hostIp }) {
+    const port = await window.api.getSignalingPort();
+
+    let signaling;
+    try {
+      signaling = await SignalingClient.connectSignaling(hostIp, port, { timeoutMs: 5000 });
+    } catch (err) {
+      setStatus(`Không kết nối được tới ${hostIp}. Kiểm tra Tailscale và máy host đã bật chia sẻ. (${err.message})`);
+      return;
+    }
+
+    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const dc = pc.createDataChannel('control');
+    pc.addTransceiver('video', { direction: 'recvonly' });
+
+    const video = document.getElementById('remoteVideo');
+    let detachCapture = null;
+
+    pc.ontrack = (ev) => {
+      video.srcObject = ev.streams[0];
+      showStage();
+      setStatus(`Đang điều khiển ${hostIp}.`);
+    };
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) signaling.sendCandidate(ev.candidate);
+    };
+    pc.onconnectionstatechange = () => {
+      if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
+        setStatus('Mất kết nối. Quay lại màn hình chọn vai.');
+        cleanup();
+      }
+    };
+
+    signaling.onAnswer(async (desc) => { await pc.setRemoteDescription(desc); });
+    signaling.onCandidate(async (cand) => { try { await pc.addIceCandidate(cand); } catch {} });
+    signaling.onError(() => setStatus('Lỗi kênh signaling.'));
+
+    dc.onopen = () => {
+      detachCapture = ControlCapture.attachControlCapture(video, (evt) => {
+        if (dc.readyState === 'open') dc.send(Protocol.encodeControl(evt));
+      });
+      // Hook phím đặc biệt (Alt+Tab, phím Windows) — Task 8.
+      if (global.KeyHook) {
+        global.__keyHook = global.KeyHook.startKeyHook((evt) => {
+          if (dc.readyState === 'open') dc.send(Protocol.encodeControl(evt));
+        });
+      }
+    };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    signaling.sendOffer(pc.localDescription);
+
+    function cleanup() {
+      if (detachCapture) detachCapture();
+      if (global.__keyHook) { global.__keyHook.stop(); global.__keyHook = null; }
+      try { dc.close(); } catch {}
+      try { pc.close(); } catch {}
+      try { signaling.close(); } catch {}
+      showPicker();
+    }
+  }
+
+  global.startViewerPeer = startViewerPeer;
+})(window);

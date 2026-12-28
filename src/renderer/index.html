@@ -62,6 +62,13 @@
 
   <div id="status">Sẵn sàng.</div>
 
-  <script type="module" src="./role-picker.js"></script>
+  <!-- Thứ tự phụ thuộc: shared/pure trước, rồi orchestration. Script thường (không module). -->
+  <script src="../shared/protocol.js"></script>
+  <script src="./signaling-client.js"></script>
+  <script src="./control-capture.js"></script>
+  <script src="./key-hook.js"></script>
+  <script src="./peer-host.js"></script>
+  <script src="./peer-viewer.js"></script>
+  <script src="./role-picker.js"></script>
 </body>
 </html>
