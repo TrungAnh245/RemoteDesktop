@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   getTailscaleIp: () => ipcRenderer.invoke('get-tailscale-ip'),
   getSignalingPort: () => ipcRenderer.invoke('get-signaling-port'),
   captureScreenSource: () => ipcRenderer.invoke('capture-screen-source'),
+  listScreens: () => ipcRenderer.invoke('list-screens'),
 
   // Host signaling bridge
   hostStartSignaling: (ip) => ipcRenderer.invoke('host-start-signaling', ip),
@@ -14,11 +15,32 @@ contextBridge.exposeInMainWorld('api', {
   onSignalingError: (cb) => ipcRenderer.on('signaling-error', (_e, m) => cb(m)),
 
   // Host input injection
-  injectControl: (evt, hostW, hostH) =>
-    ipcRenderer.send('inject-control', { evt, hostW, hostH }),
+  injectControl: (evt, hostW, hostH, bounds) =>
+    ipcRenderer.send('inject-control', { evt, hostW, hostH, bounds }),
 
-  // Viewer: chặn + nhận tổ hợp phím OS-giành
-  enableKeyCapture: (list) => ipcRenderer.send('enable-key-capture', list),
-  disableKeyCapture: () => ipcRenderer.send('disable-key-capture'),
-  onGlobalShortcut: (cb) => ipcRenderer.on('global-shortcut', (_e, combo) => cb(combo)),
+  // Native low-level hook (viewer: phím đặc biệt; host: khoá input)
+  nativeHookAvailable: () => ipcRenderer.invoke('native-hook-available'),
+  nativeHookStart: () => ipcRenderer.send('native-hook-start'),
+  nativeHookStop: () => ipcRenderer.send('native-hook-stop'),
+  setSuppressKeys: (on) => ipcRenderer.send('native-hook-suppress', on),
+  setLockInput: (on) => ipcRenderer.send('native-hook-lock', on),
+  onNativeKey: (cb) => ipcRenderer.on('native-key', (_e, evt) => cb(evt)),
+
+  // Nhận file
+  fileBegin: (info) => ipcRenderer.send('file-begin', info),
+  fileChunk: (info) => ipcRenderer.send('file-chunk', info),
+  fileEnd: (info) => ipcRenderer.send('file-end', info),
+  onFileProgress: (cb) => ipcRenderer.on('file-progress', (_e, p) => cb(p)),
+  onFileDone: (cb) => ipcRenderer.on('file-done', (_e, p) => cb(p)),
+  openReceivedFolder: () => ipcRenderer.invoke('open-received-folder'),
+  readFileForSend: (p) => ipcRenderer.invoke('read-file-for-send', p),
+
+  // Clipboard sync
+  clipWatchStart: () => ipcRenderer.send('clip-watch-start'),
+  clipWatchStop: () => ipcRenderer.send('clip-watch-stop'),
+  clipApply: (info) => ipcRenderer.send('clip-apply', info),
+  onClipLocal: (cb) => ipcRenderer.on('clip-local', (_e, c) => cb(c)),
+
+  // Ghi màn hình
+  saveRecording: (bytes) => ipcRenderer.invoke('save-recording', bytes),
 });

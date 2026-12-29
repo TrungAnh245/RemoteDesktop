@@ -1,17 +1,25 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, desktopCapturer, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog } = require('electron');
 const path = require('path');
 
 const { findTailscaleIp } = require('./tailscale');
 const { startSignalingServer } = require('./signaling-server');
 const { createInjector } = require('./input-injector');
+const { loadHook } = require('./native-hook');
+const fileReceiver = require('./file-receiver');
+const clipboardWatch = require('./clipboard-watch');
+const fs = require('fs');
 
 const SIGNALING_PORT = 47800;
 
 let mainWindow = null;
 let hostServer = null;
 let injector = null;
+const nativeHook = loadHook();
+if (!nativeHook.available) {
+  console.warn('[native-hook] không nạp được addon — chế độ suy biến (phím best-effort, tắt khoá host).');
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -57,8 +65,8 @@ ipcMain.on('host-signaling-out', (_evt, msg) => {
 });
 
 // Host renderer forwards decoded control events here to inject on this machine.
-ipcMain.on('inject-control', (_evt, { evt, hostW, hostH }) => {
-  if (injector) injector.injectControl(evt, hostW, hostH);
+ipcMain.on('inject-control', (_evt, { evt, hostW, hostH, bounds }) => {
+  if (injector) injector.injectControl(evt, hostW, hostH, bounds);
 });
 
 ipcMain.handle('capture-screen-source', async () => {
@@ -66,27 +74,84 @@ ipcMain.handle('capture-screen-source', async () => {
   return sources.length ? sources[0].id : null;
 });
 
-// ---- Viewer: chặn + chuyển tiếp tổ hợp phím OS-giành qua globalShortcut ----
-ipcMain.on('enable-key-capture', (_evt, list) => {
-  globalShortcut.unregisterAll();
-  for (const combo of list) {
-    try {
-      globalShortcut.register(combo, () => {
-        if (mainWindow) mainWindow.webContents.send('global-shortcut', combo);
-      });
-    } catch {
-      // Một số tổ hợp bị Windows giữ cứng — bỏ qua, ghi nhận hạn chế ở README.
+// Liệt kê các màn hình (nguồn capture + bounds + thumbnail) để viewer chọn.
+ipcMain.handle('list-screens', async () => {
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'], thumbnailSize: { width: 240, height: 135 },
+  });
+  const displays = screen.getAllDisplays();
+  return sources.map((s, i) => {
+    const d = displays.find((dd) => String(dd.id) === String(s.display_id)) || displays[i] || displays[0];
+    let bounds = null;
+    if (d) {
+      // Electron trả bounds theo DIP; nut-js và video chụp làm việc theo pixel vật
+      // lý. Quy đổi bằng scaleFactor để bơm chuột đúng trên màn hình có DPI scaling.
+      const sf = d.scaleFactor || 1;
+      bounds = {
+        x: Math.round(d.bounds.x * sf), y: Math.round(d.bounds.y * sf),
+        width: Math.round(d.bounds.width * sf), height: Math.round(d.bounds.height * sf),
+      };
     }
-  }
+    return { id: s.id, name: s.name, bounds, thumbnail: s.thumbnail.toDataURL() };
+  });
 });
 
-ipcMain.on('disable-key-capture', () => {
-  globalShortcut.unregisterAll();
+// ---- Native low-level hook ----
+let hookStarted = false;
+ipcMain.handle('native-hook-available', () => nativeHook.available);
+ipcMain.on('native-hook-start', () => {
+  if (hookStarted || !nativeHook.available) return;
+  hookStarted = true;
+  nativeHook.start((evt) => {
+    if (mainWindow) mainWindow.webContents.send('native-key', evt);
+  });
+});
+ipcMain.on('native-hook-stop', () => {
+  if (!hookStarted) return;
+  hookStarted = false;
+  try { nativeHook.stop(); } catch {}
+});
+ipcMain.on('native-hook-suppress', (_evt, on) => nativeHook.setSuppressKeys(on));
+ipcMain.on('native-hook-lock', (_evt, on) => nativeHook.setLockInput(on));
+
+// ---- Nhận file ----
+ipcMain.on('file-begin', (_evt, { id, name, size }) => fileReceiver.begin(id, name, size));
+ipcMain.on('file-chunk', (_evt, { id, buf }) => {
+  const p = fileReceiver.chunk(id, buf);
+  if (p && mainWindow) mainWindow.webContents.send('file-progress', { id, ...p });
+});
+ipcMain.on('file-end', (_evt, { id }) => {
+  const p = fileReceiver.end(id);
+  if (mainWindow) mainWindow.webContents.send('file-done', { id, path: p });
+});
+ipcMain.handle('open-received-folder', () => shell.openPath(fileReceiver.dir()));
+
+// ---- Clipboard sync ----
+ipcMain.on('clip-watch-start', () => {
+  clipboardWatch.start((c) => { if (mainWindow) mainWindow.webContents.send('clip-local', c); });
+});
+ipcMain.on('clip-watch-stop', () => clipboardWatch.stop());
+ipcMain.on('clip-apply', (_evt, { kind, data }) => clipboardWatch.apply(kind, data));
+ipcMain.handle('read-file-for-send', async (_evt, p) => {
+  try {
+    const bytes = await fs.promises.readFile(p);
+    return { name: path.basename(p), bytes };
+  } catch (e) { return null; }
+});
+
+// ---- Lưu bản ghi màn hình (.webm) ----
+ipcMain.handle('save-recording', async (_evt, bytes) => {
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const def = path.join(app.getPath('downloads'), `remote-rec-${ts}.webm`);
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, { defaultPath: def });
+  if (canceled || !filePath) return null;
+  await fs.promises.writeFile(filePath, Buffer.from(bytes));
+  return filePath;
 });
 
 app.whenReady().then(createWindow);
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { try { nativeHook.stop(); } catch {} });
 
 app.on('window-all-closed', () => {
   if (hostServer) hostServer.close();

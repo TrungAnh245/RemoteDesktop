@@ -2,3 +2,7 @@ node_modules/
 dist/
 .superpowers/
 *.log
+
+node_modules/
+spike/result.json
+native/lowlevel-hook/build/
