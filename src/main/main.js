@@ -6,12 +6,17 @@ const path = require('path');
 const { findTailscaleIp } = require('./tailscale');
 const { startSignalingServer } = require('./signaling-server');
 const { createInjector } = require('./input-injector');
+const { loadHook } = require('./native-hook');
 
 const SIGNALING_PORT = 47800;
 
 let mainWindow = null;
 let hostServer = null;
 let injector = null;
+const nativeHook = loadHook();
+if (!nativeHook.available) {
+  console.warn('[native-hook] không nạp được addon — chế độ suy biến (phím best-effort, tắt khoá host).');
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -86,7 +91,7 @@ ipcMain.on('disable-key-capture', () => {
 
 app.whenReady().then(createWindow);
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); try { nativeHook.stop(); } catch {} });
 
 app.on('window-all-closed', () => {
   if (hostServer) hostServer.close();

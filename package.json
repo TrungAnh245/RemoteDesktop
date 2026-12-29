@@ -6,12 +6,16 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test --test-timeout=20000 test/*.test.js",
+    "build:native": "node-gyp rebuild -C native/lowlevel-hook",
+    "rebuild": "electron-rebuild -m native/lowlevel-hook",
+    "postinstall": "electron-rebuild -m native/lowlevel-hook || echo \"native hook chưa build (thiếu build tools?) — app vẫn chạy ở chế độ suy biến\"",
     "dist": "electron-builder --win"
   },
   "build": {
     "appId": "net.vcslab.remotedesktop",
     "productName": "Remote Desktop",
-    "files": ["src/**/*", "package.json"],
+    "files": ["src/**/*", "package.json", "native/lowlevel-hook/index.js", "native/lowlevel-hook/build/Release/*.node"],
+    "asarUnpack": ["native/lowlevel-hook/build/Release/*.node"],
     "win": {
       "target": "nsis"
     }
@@ -20,10 +24,13 @@
   "license": "MIT",
   "devDependencies": {
     "electron": "^33.0.0",
-    "electron-builder": "^25.0.0"
+    "electron-builder": "^25.0.0",
+    "@electron/rebuild": "^3.6.0",
+    "node-gyp": "^10.2.0"
   },
   "dependencies": {
     "ws": "^8.18.0",
-    "@nut-tree-fork/nut-js": "^4.2.0"
+    "@nut-tree-fork/nut-js": "^4.2.0",
+    "node-addon-api": "^8.2.0"
   }
 }
