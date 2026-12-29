@@ -6,11 +6,27 @@
 (function (global) {
   let localWired = false;
 
+  function dataUrlToBytes(dataUrl) {
+    const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
   function onLocal(c) {
     if (!global.__meta) return;
-    if (c.kind === 'text') global.__meta.send({ type: 'clip-text', data: c.data });
-    else if (c.kind === 'image') global.__meta.send({ type: 'clip-image', data: c.data });
-    else if (c.kind === 'file') {
+    if (c.kind === 'text') {
+      global.__meta.send({ type: 'clip-text', data: c.data });
+    } else if (c.kind === 'image') {
+      // Ảnh nhỏ qua meta; ảnh lớn (screenshot) đẩy qua kênh file để không vượt
+      // maxMessageSize của data channel.
+      if (ClipSync.imageFitsMeta(c.data.length)) {
+        global.__meta.send({ type: 'clip-image', data: c.data });
+      } else {
+        FileTransfer.sendBytes('clipboard.png', dataUrlToBytes(c.data));
+      }
+    } else if (c.kind === 'file') {
       window.api.readFileForSend(c.path).then((r) => {
         if (r) FileTransfer.sendBytes(r.name, new Uint8Array(r.bytes));
       });

@@ -5,6 +5,16 @@
 (function (global) {
   const RTC_CONFIG = { iceServers: [] }; // Tailscale lo mạng; không STUN/TURN.
 
+  // Một listener native-key duy nhất cho cả phiên; mỗi kết nối chỉ thay handler
+  // hiện hành (tránh chồng listener qua các lần nối lại).
+  let nativeKeyHandler = null;
+  let nativeKeyWired = false;
+  function ensureNativeKeyListener() {
+    if (nativeKeyWired) return;
+    nativeKeyWired = true;
+    window.api.onNativeKey((evt) => { if (nativeKeyHandler) nativeKeyHandler(evt); });
+  }
+
   // Forward phím khi "engaged" (click vào video). Native hook nuốt + chuyển phím
   // đặc biệt; nếu addon vắng -> fallback DOM best-effort (chỉ khi engaged).
   function attachKeyForwarding(video, dc, engageState) {
@@ -37,7 +47,8 @@
     window.api.nativeHookAvailable().then((available) => {
       if (available) {
         nativeOn = true;
-        window.api.onNativeKey(onNativeKey);
+        nativeKeyHandler = onNativeKey;
+        ensureNativeKeyListener();
         window.api.nativeHookStart();
         updateSuppress();
       } else {
@@ -54,7 +65,7 @@
       document.removeEventListener('mousedown', onDocMouseDown, true);
       window.removeEventListener('blur', onBlur);
       detachKeys();
-      if (nativeOn) { try { window.api.setSuppressKeys(false); window.api.nativeHookStop(); } catch (e) {} }
+      if (nativeOn) { nativeKeyHandler = null; try { window.api.setSuppressKeys(false); window.api.nativeHookStop(); } catch (e) {} }
     };
   }
 
@@ -131,6 +142,7 @@
       if (global.ViewerToolbar) global.ViewerToolbar.hide();
       if (detachCapture) detachCapture();
       if (detachEngage) detachEngage();
+      if (global.Recorder) global.Recorder.stop();
       ClipboardSync.stop();
       Chat.reset();
       const cb = document.getElementById('btnChat'); if (cb) cb.style.display = 'none';

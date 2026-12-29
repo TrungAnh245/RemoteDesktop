@@ -22,6 +22,13 @@
     return lastHash !== newHash;
   }
 
+  // Ảnh lớn hơn ngưỡng này (độ dài dataURL) không gửi qua kênh meta (dễ vượt
+  // maxMessageSize của data channel) -> đẩy qua kênh file thay thế.
+  const META_IMAGE_LIMIT = 200 * 1024;
+  function imageFitsMeta(dataUrlLength) {
+    return dataUrlLength <= META_IMAGE_LIMIT;
+  }
+
   // Theo dõi hash đã biết để: (1) chỉ gửi khi clipboard đổi; (2) không gửi lại
   // giá trị vừa ghi do nhận từ xa.
   function createGuard() {
@@ -39,4 +46,6 @@
   exports.hash = hash;
   exports.shouldSend = shouldSend;
   exports.createGuard = createGuard;
+  exports.imageFitsMeta = imageFitsMeta;
+  exports.META_IMAGE_LIMIT = META_IMAGE_LIMIT;
 });

@@ -82,7 +82,17 @@ ipcMain.handle('list-screens', async () => {
   const displays = screen.getAllDisplays();
   return sources.map((s, i) => {
     const d = displays.find((dd) => String(dd.id) === String(s.display_id)) || displays[i] || displays[0];
-    return { id: s.id, name: s.name, bounds: d ? d.bounds : null, thumbnail: s.thumbnail.toDataURL() };
+    let bounds = null;
+    if (d) {
+      // Electron trả bounds theo DIP; nut-js và video chụp làm việc theo pixel vật
+      // lý. Quy đổi bằng scaleFactor để bơm chuột đúng trên màn hình có DPI scaling.
+      const sf = d.scaleFactor || 1;
+      bounds = {
+        x: Math.round(d.bounds.x * sf), y: Math.round(d.bounds.y * sf),
+        width: Math.round(d.bounds.width * sf), height: Math.round(d.bounds.height * sf),
+      };
+    }
+    return { id: s.id, name: s.name, bounds, thumbnail: s.thumbnail.toDataURL() };
   });
 });
 

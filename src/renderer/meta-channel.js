@@ -13,7 +13,9 @@
     };
     return {
       send(obj) {
-        if (channel.readyState === 'open') channel.send(MetaProtocol.encodeMeta(obj));
+        if (channel.readyState !== 'open') return;
+        try { channel.send(MetaProtocol.encodeMeta(obj)); }
+        catch (e) { /* vd message quá lớn — không để ném vào vòng poll clipboard */ }
       },
       on(type, fn) { handlers[type] = fn; },
       channel,

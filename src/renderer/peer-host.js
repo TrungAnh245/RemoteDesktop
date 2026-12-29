@@ -56,6 +56,12 @@
     let videoSender = null;
     let lockOn = false;
 
+    // Khoá input host cần hook native chạy TRÊN MÁY HOST — phải start ở đây
+    // (không chỉ ở viewer). Thiếu addon -> không khoá được, báo rõ thay vì giả vờ.
+    let hookAvailable = false;
+    try { hookAvailable = await window.api.nativeHookAvailable(); } catch (e) { hookAvailable = false; }
+    if (hookAvailable) window.api.nativeHookStart();
+
     async function selectScreen(id) {
       const sc = screens.find((s) => s.id === id);
       if (!sc) return;
@@ -75,7 +81,12 @@
     }
 
     function setLock(event) {
-      lockOn = LockPolicy.nextLock(lockOn, event);
+      const want = LockPolicy.nextLock(lockOn, event);
+      if (want && !hookAvailable) {
+        setStatus('Máy host chưa có addon hook — không khoá được bàn phím/chuột máy host.');
+        return;
+      }
+      lockOn = want;
       window.api.setLockInput(lockOn);
       const hint = document.getElementById('lockHint');
       if (hint) hint.style.display = lockOn ? 'block' : 'none';
@@ -85,7 +96,7 @@
       // Nâng FPS trên mức capture cần re-capture + replaceTrack (không renegotiate).
       if (q.fps > captureFps) {
         try {
-          const ns = await captureScreen(q.fps);
+          const ns = await captureScreen(q.fps, curId); // giữ đúng màn đang chọn
           const nt = ns.getVideoTracks()[0];
           nt.contentHint = 'motion';
           if (videoSender) await videoSender.replaceTrack(nt);
@@ -93,6 +104,9 @@
           stream = ns;
           track = nt;
           captureFps = q.fps;
+          settings = nt.getSettings();
+          hostW = settings.width || hostW;
+          hostH = settings.height || hostH;
         } catch (e) { /* giữ track cũ nếu re-capture lỗi */ }
       }
       if (videoSender) {
@@ -136,8 +150,10 @@
             ClipboardSync.start();
             Chat.wireMeta(global.__meta);
             const cb = document.getElementById('btnChat'); if (cb) cb.style.display = 'block';
-            // Gửi danh sách màn hình để viewer chọn.
-            global.__meta.send({ type: 'screen-list', screens });
+            // Gửi danh sách màn hình để viewer chọn — chờ kênh 'open' kẻo bị rớt.
+            const sendScreens = () => { if (global.__meta) global.__meta.send({ type: 'screen-list', screens }); };
+            if (ch.readyState === 'open') sendScreens();
+            else ch.addEventListener('open', sendScreens, { once: true });
             return;
           }
           if (ch.label === 'file') {

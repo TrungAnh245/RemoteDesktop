@@ -15,7 +15,7 @@ std::atomic<bool> g_lockInput{false};
 
 HHOOK g_kbHook = nullptr;
 HHOOK g_msHook = nullptr;
-DWORD g_threadId = 0;
+std::atomic<DWORD> g_threadId{0};
 std::thread g_thread;
 Napi::ThreadSafeFunction g_tsfn;
 std::atomic<bool> g_tsfnValid{false};
@@ -51,7 +51,7 @@ LRESULT CALLBACK KeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
           delete data;
           jsCb.Call({ o });
         };
-        g_tsfn.NonBlockingCall(ev, cb);
+        if (g_tsfn.NonBlockingCall(ev, cb) != napi_ok) delete ev; // tránh rò nếu hàng đợi đầy/đóng
       }
       return 1;
     }
@@ -72,11 +72,16 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
 }
 
 void HookThread() {
+  MSG msg;
+  // Ép tạo hàng đợi message TRƯỚC khi báo sẵn sàng, để PostThreadMessage(WM_QUIT)
+  // từ Stop() không bị mất khi thread vừa khởi động.
+  PeekMessage(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+  g_threadId.store(GetCurrentThreadId());
+
   HINSTANCE hinst = GetModuleHandle(nullptr);
   g_kbHook = SetWindowsHookEx(WH_KEYBOARD_LL, KeyboardProc, hinst, 0);
   g_msHook = SetWindowsHookEx(WH_MOUSE_LL, MouseProc, hinst, 0);
 
-  MSG msg;
   while (GetMessage(&msg, nullptr, 0, 0) > 0) {
     // Vòng lặp message giữ cho hook sống; thoát khi nhận WM_QUIT.
   }
@@ -91,21 +96,21 @@ Napi::Value Start(const Napi::CallbackInfo& info) {
   Napi::Function cb = info[0].As<Napi::Function>();
   g_tsfn = Napi::ThreadSafeFunction::New(env, cb, "lowlevel-hook", 0, 1);
   g_tsfnValid.store(true);
-  g_thread = std::thread([]() {
-    g_threadId = GetCurrentThreadId();
-    HookThread();
-  });
-  // Chờ thread set id (đơn giản: nhường CPU vài vòng).
-  while (g_threadId == 0) { Sleep(1); }
+  g_thread = std::thread(HookThread);
+  // Chờ thread tạo hàng đợi + set id (nhường CPU vài vòng).
+  while (g_threadId.load() == 0) { Sleep(1); }
   return env.Undefined();
 }
 
 Napi::Value Stop(const Napi::CallbackInfo& info) {
-  if (g_threadId != 0) {
-    PostThreadMessage(g_threadId, WM_QUIT, 0, 0);
+  DWORD tid = g_threadId.load();
+  // Hàng đợi có thể chưa sẵn ngay sau khi thread khởi động -> thử lại có giới hạn.
+  for (int i = 0; tid != 0 && i < 1000; i++) {
+    if (PostThreadMessage(tid, WM_QUIT, 0, 0)) break;
+    Sleep(1);
   }
   if (g_thread.joinable()) g_thread.join();
-  g_threadId = 0;
+  g_threadId.store(0);
   if (g_tsfnValid.exchange(false)) {
     g_tsfn.Release();
   }

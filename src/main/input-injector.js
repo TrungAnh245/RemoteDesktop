@@ -24,6 +24,7 @@ function mapButton(Button, name) {
 function codeToKeyName(code) {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3); // KeyA -> A
   if (/^Digit[0-9]$/.test(code)) return 'Num' + code.slice(5); // Digit1 -> Num1
+  if (/^Numpad[0-9]$/.test(code)) return 'NumPad' + code.slice(6); // Numpad1 -> NumPad1
   if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code; // F1..F24
   return SPECIAL_CODE_MAP[code] || null;
 }
@@ -42,6 +43,10 @@ const SPECIAL_CODE_MAP = {
   ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
   Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
   Insert: 'Insert', Delete: 'Delete', PrintScreen: 'Print',
+  NumLock: 'NumLock', ScrollLock: 'ScrollLock', Pause: 'Pause', ContextMenu: 'Menu',
+  NumpadAdd: 'Add', NumpadSubtract: 'Subtract', NumpadMultiply: 'Multiply',
+  NumpadDivide: 'Divide', NumpadDecimal: 'Decimal', NumpadEnter: 'Enter',
+  NumpadEqual: 'NumPadEqual',
 };
 
 function mapCode(Key, code) {

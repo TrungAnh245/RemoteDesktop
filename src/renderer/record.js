@@ -32,5 +32,7 @@
     setUI(true);
   }
 
-  global.Recorder = { toggle };
+  function stop() { if (rec && rec.state !== 'inactive') rec.stop(); }
+
+  global.Recorder = { toggle, stop };
 })(window);

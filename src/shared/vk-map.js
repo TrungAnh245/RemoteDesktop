@@ -25,8 +25,10 @@
   for (let vk = 0x30; vk <= 0x39; vk++) MAP[vk] = 'Digit' + String.fromCharCode(vk);
   // F1-F12
   for (let i = 1; i <= 12; i++) MAP[0x6f + i] = 'F' + i;
-  // Numpad 0-9
+  // Numpad 0-9 và toán tử
   for (let i = 0; i <= 9; i++) MAP[0x60 + i] = 'Numpad' + i;
+  MAP[0x6a] = 'NumpadMultiply'; MAP[0x6b] = 'NumpadAdd';
+  MAP[0x6d] = 'NumpadSubtract'; MAP[0x6e] = 'NumpadDecimal'; MAP[0x6f] = 'NumpadDivide';
 
   exports.vkToCode = function vkToCode(vk) {
     return Object.prototype.hasOwnProperty.call(MAP, vk) ? MAP[vk] : null;
