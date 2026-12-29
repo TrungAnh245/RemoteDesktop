@@ -96,6 +96,7 @@
           if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
             setStatus('Máy điều khiển đã ngắt. Vẫn đang chia sẻ, chờ kết nối mới…');
             setLock({ type: 'connect-close' }); // auto-nhả khoá khi mất kết nối
+            ClipboardSync.stop();
           }
         };
         pc.ondatachannel = (ev) => {
@@ -104,6 +105,8 @@
             global.__meta = MetaChannel.attachMeta(ch);
             global.__meta.on('quality', applyQuality);
             global.__meta.on('lock-input', (m) => setLock({ type: 'meta', on: m.on }));
+            ClipboardSync.wireMeta(global.__meta);
+            ClipboardSync.start();
             return;
           }
           if (ch.label === 'file') {

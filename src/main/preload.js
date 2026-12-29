@@ -32,4 +32,11 @@ contextBridge.exposeInMainWorld('api', {
   onFileProgress: (cb) => ipcRenderer.on('file-progress', (_e, p) => cb(p)),
   onFileDone: (cb) => ipcRenderer.on('file-done', (_e, p) => cb(p)),
   openReceivedFolder: () => ipcRenderer.invoke('open-received-folder'),
+  readFileForSend: (p) => ipcRenderer.invoke('read-file-for-send', p),
+
+  // Clipboard sync
+  clipWatchStart: () => ipcRenderer.send('clip-watch-start'),
+  clipWatchStop: () => ipcRenderer.send('clip-watch-stop'),
+  clipApply: (info) => ipcRenderer.send('clip-apply', info),
+  onClipLocal: (cb) => ipcRenderer.on('clip-local', (_e, c) => cb(c)),
 });

@@ -8,6 +8,8 @@ const { startSignalingServer } = require('./signaling-server');
 const { createInjector } = require('./input-injector');
 const { loadHook } = require('./native-hook');
 const fileReceiver = require('./file-receiver');
+const clipboardWatch = require('./clipboard-watch');
+const fs = require('fs');
 
 const SIGNALING_PORT = 47800;
 
@@ -101,6 +103,19 @@ ipcMain.on('file-end', (_evt, { id }) => {
   if (mainWindow) mainWindow.webContents.send('file-done', { id, path: p });
 });
 ipcMain.handle('open-received-folder', () => shell.openPath(fileReceiver.dir()));
+
+// ---- Clipboard sync ----
+ipcMain.on('clip-watch-start', () => {
+  clipboardWatch.start((c) => { if (mainWindow) mainWindow.webContents.send('clip-local', c); });
+});
+ipcMain.on('clip-watch-stop', () => clipboardWatch.stop());
+ipcMain.on('clip-apply', (_evt, { kind, data }) => clipboardWatch.apply(kind, data));
+ipcMain.handle('read-file-for-send', async (_evt, p) => {
+  try {
+    const bytes = await fs.promises.readFile(p);
+    return { name: path.basename(p), bytes };
+  } catch (e) { return null; }
+});
 
 app.whenReady().then(createWindow);
 

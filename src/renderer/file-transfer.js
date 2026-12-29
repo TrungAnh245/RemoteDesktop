@@ -111,5 +111,23 @@
     setTimeout(() => { if (row(id)) row(id).remove(); if (!panel().children.length) panel().style.display = 'none'; }, 8000);
   }
 
-  global.FileTransfer = { attach, sendFile };
+  async function sendBytes(name, u8) {
+    const ch = activeChannel;
+    if (!ch || ch.readyState !== 'open') return;
+    const id = nextId++;
+    const size = u8.length;
+    ch.send(JSON.stringify({ k: 'begin', id, name, size }));
+    addRow(id, `Đang gửi ${name}`, size);
+    let seq = 0;
+    for (let off = 0; off < size; off += CHUNK) {
+      const isLast = off + CHUNK >= size;
+      await waitDrain(ch);
+      ch.send(FileChunker.frameChunk(id, seq++, isLast, u8.subarray(off, off + CHUNK)));
+      updateRow(id, Math.min(off + CHUNK, size), size);
+    }
+    ch.send(JSON.stringify({ k: 'end', id }));
+    doneRow(id, `Đã gửi ${name}`);
+  }
+
+  global.FileTransfer = { attach, sendFile, sendBytes };
 })(window);

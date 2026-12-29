@@ -72,6 +72,7 @@
     const dc = pc.createDataChannel('control');
     const metaCh = MetaChannel.attachMeta(pc.createDataChannel('meta', { ordered: true }));
     global.__meta = metaCh; // các tính năng (quality, clip, chat, screen, lock) dùng chung
+    ClipboardSync.wireMeta(metaCh);
     FileTransfer.attach(pc.createDataChannel('file', { ordered: true }));
     pc.addTransceiver('video', { direction: 'recvonly' });
     const iceBuf = IceQueue.createCandidateBuffer();
@@ -83,6 +84,7 @@
       video.srcObject = ev.streams[0];
       showStage();
       if (global.ViewerToolbar) global.ViewerToolbar.show();
+      ClipboardSync.start();
       setStatus(`Đang điều khiển ${hostIp}.`);
     };
     pc.onicecandidate = (ev) => {
@@ -125,6 +127,7 @@
       if (global.ViewerToolbar) global.ViewerToolbar.hide();
       if (detachCapture) detachCapture();
       if (detachEngage) detachEngage();
+      ClipboardSync.stop();
       global.__engage = null;
       global.__meta = null;
       try { metaCh.channel.close(); } catch {}
