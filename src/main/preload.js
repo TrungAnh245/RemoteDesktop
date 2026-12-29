@@ -43,4 +43,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Ghi màn hình
   saveRecording: (bytes) => ipcRenderer.invoke('save-recording', bytes),
+
+  // Log tiến trình chính -> tab Logs
+  onLog: (cb) => ipcRenderer.on('app-log', (_e, d) => cb(d)),
 });

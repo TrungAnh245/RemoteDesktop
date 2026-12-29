@@ -72,10 +72,14 @@
   async function startViewerPeer({ setStatus, showStage, showPicker, hostIp }) {
     const port = await window.api.getSignalingPort();
 
+    const L = global.Logger || { log() {}, warn() {}, err() {} };
+    L.log('viewer', `Kết nối signaling tới ${hostIp}:${port}…`);
     let signaling;
     try {
       signaling = await SignalingClient.connectSignaling(hostIp, port, { timeoutMs: 5000 });
+      L.log('viewer', 'Signaling đã mở (WebSocket thông).');
     } catch (err) {
+      L.err('viewer', `Signaling thất bại: ${err.message}`);
       setStatus(`Không kết nối được tới ${hostIp}. Kiểm tra Tailscale và máy host đã bật chia sẻ. (${err.message})`);
       return;
     }
@@ -86,8 +90,11 @@
     const diag = { gather: 'new', conn: 'new', localHost: 0, localSrflx: 0, localOther: 0, remote: 0, addrs: [] };
     const typOf = (c) => { const m = / typ (\w+)/.exec(c || ''); return m ? m[1] : '?'; };
     const ipOf = (c) => { const p = (c || '').split(' '); return p.length > 4 ? p[4] : '?'; };
-    pc.onicegatheringstatechange = () => { diag.gather = pc.iceGatheringState; };
-    pc.oniceconnectionstatechange = () => { diag.conn = pc.iceConnectionState; };
+    pc.onicegatheringstatechange = () => { diag.gather = pc.iceGatheringState; L.log('ice', `gather=${pc.iceGatheringState}`); };
+    pc.oniceconnectionstatechange = () => {
+      diag.conn = pc.iceConnectionState;
+      L.log('ice', `iceConnection=${pc.iceConnectionState}`, pc.iceConnectionState === 'failed' ? 'err' : 'info');
+    };
     global.__iceDiag = diag;
 
     const dc = pc.createDataChannel('control');
@@ -112,6 +119,7 @@
     }, 10000);
 
     pc.ontrack = (ev) => {
+      L.log('viewer', 'ontrack — nhận được video, media đã thiết lập ✓');
       if (connectWatchdog) { clearTimeout(connectWatchdog); connectWatchdog = null; }
       video.srcObject = ev.streams[0];
       showStage();
@@ -125,7 +133,10 @@
         const c = ev.candidate.candidate; const t = typOf(c);
         if (t === 'host') { diag.localHost++; if (diag.addrs.length < 6) diag.addrs.push(ipOf(c)); }
         else if (t === 'srflx') diag.localSrflx++; else diag.localOther++;
+        L.log('ice', `local ${t} ${ipOf(c)}`);
         signaling.sendCandidate(ev.candidate);
+      } else {
+        L.log('ice', 'local candidates xong (null candidate).');
       }
     };
     pc.onconnectionstatechange = () => {
@@ -136,21 +147,24 @@
     };
 
     signaling.onAnswer(async (desc) => {
+      L.log('viewer', 'Nhận answer từ host, set remote description.');
       await pc.setRemoteDescription(desc);
       iceBuf.markReady((c) => pc.addIceCandidate(c).catch(() => {}));
     });
     signaling.onCandidate((cand) => {
       diag.remote++;
+      L.log('ice', `remote ${typOf(cand && cand.candidate)} ${ipOf(cand && cand.candidate)}`);
       // Đệm candidate tới trước khi answer được set, tránh rớt.
       iceBuf.offer(cand, (c) => pc.addIceCandidate(c).catch(() => {}));
     });
-    signaling.onError(() => setStatus('Lỗi kênh signaling.'));
+    signaling.onError(() => { L.err('viewer', 'Lỗi kênh signaling.'); setStatus('Lỗi kênh signaling.'); });
 
     const engageState = Engage.createEngageState();
     global.__engage = engageState; // chat (Task 10) gọi onChatFocus
     let detachEngage = null;
 
     dc.onopen = () => {
+      L.log('viewer', 'data channel "control" mở — điều khiển sẵn sàng.');
       detachCapture = ControlCapture.attachControlCapture(video, (evt) => {
         if (dc.readyState === 'open') dc.send(Protocol.encodeControl(evt));
       });
@@ -160,6 +174,7 @@
     const offer = await pc.createOffer();
     if (global.SdpCodec) offer.sdp = SdpCodec.preferCodec(offer.sdp, 'H264');
     await pc.setLocalDescription(offer);
+    L.log('viewer', 'Gửi offer tới host, chờ answer…');
     signaling.sendOffer(pc.localDescription);
 
     function cleanup() {

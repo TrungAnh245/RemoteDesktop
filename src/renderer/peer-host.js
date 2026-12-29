@@ -7,8 +7,13 @@
   const DEFAULT_QUALITY = { bitrateMbps: 25, fps: 30, scale: 1 };
 
   async function startHostPeer({ setStatus, showPicker, ip }) {
+    const L = global.Logger || { log() {}, warn() {}, err() {} };
+    const typOf = (c) => { const m = / typ (\w+)/.exec(c || ''); return m ? m[1] : '?'; };
+    const ipOf = (c) => { const p = (c || '').split(' '); return p.length > 4 ? p[4] : '?'; };
+    L.log('host', `Bắt đầu chia sẻ, mở signaling trên ${ip}.`);
     const res = await window.api.hostStartSignaling(ip);
     if (res && res.ok === false) {
+      L.err('host', res.error || 'Không mở được cổng chia sẻ.');
       setStatus(res.error || 'Không mở được cổng chia sẻ.');
       showPicker();
       return;
@@ -121,6 +126,7 @@
 
     window.api.onSignalingIn(async (msg) => {
       if (msg.kind === 'offer') {
+        L.log('host', 'Nhận offer từ viewer.');
         if (pc) { try { pc.close(); } catch {} global.__meta = null; }
         pc = new RTCPeerConnection(RTC_CONFIG);
         iceBuf = IceQueue.createCandidateBuffer();
@@ -128,9 +134,17 @@
         videoSender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
 
         pc.onicecandidate = (ev) => {
-          if (ev.candidate) window.api.hostSignalingOut({ kind: 'candidate', data: ev.candidate });
+          if (ev.candidate) {
+            L.log('ice', `host local ${typOf(ev.candidate.candidate)} ${ipOf(ev.candidate.candidate)}`);
+            window.api.hostSignalingOut({ kind: 'candidate', data: ev.candidate });
+          }
+        };
+        pc.oniceconnectionstatechange = () => {
+          L.log('ice', `host iceConnection=${pc.iceConnectionState}`,
+            pc.iceConnectionState === 'failed' ? 'err' : 'info');
         };
         pc.onconnectionstatechange = () => {
+          L.log('host', `connectionState=${pc.connectionState}`);
           if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
             setStatus('Máy điều khiển đã ngắt. Vẫn đang chia sẻ, chờ kết nối mới…');
             setLock({ type: 'connect-close' }); // auto-nhả khoá khi mất kết nối
@@ -172,11 +186,13 @@
         const answer = await pc.createAnswer();
         if (global.SdpCodec) answer.sdp = SdpCodec.preferCodec(answer.sdp, CODEC);
         await pc.setLocalDescription(answer);
+        L.log('host', 'Gửi answer tới viewer.');
         window.api.hostSignalingOut({ kind: 'answer', data: pc.localDescription });
         iceBuf.markReady((c) => pc.addIceCandidate(c).catch(() => {}));
         await applyQuality(DEFAULT_QUALITY);
         setStatus('Đã có máy điều khiển kết nối.');
       } else if (msg.kind === 'candidate') {
+        L.log('ice', `host nhận remote ${typOf(msg.data && msg.data.candidate)} ${ipOf(msg.data && msg.data.candidate)}`);
         if (iceBuf) iceBuf.offer(msg.data, (c) => pc.addIceCandidate(c).catch(() => {}));
       }
     });

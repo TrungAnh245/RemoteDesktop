@@ -21,6 +21,14 @@ app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 let mainWindow = null;
 let hostServer = null;
 let injector = null;
+
+function uiLog(tag, msg, level) {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app-log', { tag, msg: String(msg), level: level || 'info' });
+    }
+  } catch (_) { /* ignore */ }
+}
 const nativeHook = loadHook();
 if (!nativeHook.available) {
   console.warn('[native-hook] không nạp được addon — chế độ suy biến (phím best-effort, tắt khoá host).');
@@ -52,20 +60,30 @@ ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);
 ipcMain.handle('host-start-signaling', async (_evt, ip) => {
   if (hostServer) hostServer.close();
   injector = injector || createInjector();
+  uiLog('signaling', `Host mở signaling server trên ${ip}:${SIGNALING_PORT}…`);
   hostServer = startSignalingServer(ip, SIGNALING_PORT, {
-    onMessage: (msg) => mainWindow.webContents.send('signaling-in', msg),
-    onError: (err) => mainWindow.webContents.send('signaling-error', String(err && err.message || err)),
+    onMessage: (msg) => {
+      uiLog('signaling', `<< nhận từ viewer: ${msg && msg.kind}`);
+      mainWindow.webContents.send('signaling-in', msg);
+    },
+    onError: (err) => {
+      uiLog('signaling', `lỗi: ${err && err.message || err}`, 'err');
+      mainWindow.webContents.send('signaling-error', String(err && err.message || err));
+    },
   });
   try {
     await hostServer.ready; // chờ bind thật sự; ném nếu lỗi (vd cổng bận)
+    uiLog('signaling', `server sẵn sàng, đang lắng nghe ${ip}:${SIGNALING_PORT}.`);
     return { ok: true };
   } catch (err) {
     hostServer = null;
+    uiLog('signaling', `KHÔNG bind được ${SIGNALING_PORT}: ${err && err.message || err}`, 'err');
     return { ok: false, error: `Không mở được cổng ${SIGNALING_PORT}: ${err && err.message || err}` };
   }
 });
 
 ipcMain.on('host-signaling-out', (_evt, msg) => {
+  uiLog('signaling', `>> gửi tới viewer: ${msg && msg.kind}`);
   if (hostServer) hostServer.send(msg);
 });
 
