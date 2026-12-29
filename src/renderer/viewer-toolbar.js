@@ -35,6 +35,35 @@
     document.getElementById('btnRecord').addEventListener('click', () => {
       if (global.Recorder) global.Recorder.toggle(document.getElementById('remoteVideo'));
     });
+    // Chế độ hiển thị: thu vừa (giữ tỉ lệ) / kéo giãn (lấp đầy) / gốc 1:1 (cuộn).
+    const vm = document.getElementById('qViewMode');
+    if (vm) {
+      const applyVM = () => {
+        const stage = document.getElementById('stage');
+        stage.classList.remove('vm-shrink', 'vm-stretch', 'vm-original');
+        stage.classList.add('vm-' + vm.value);
+      };
+      vm.addEventListener('change', applyVM);
+      applyVM();
+    }
+    // Ẩn con trỏ CỤC BỘ của viewer trên video (thuần CSS, tức thì).
+    let hideLocal = false;
+    const btnLocal = document.getElementById('btnHideLocalCursor');
+    if (btnLocal) btnLocal.addEventListener('click', () => {
+      hideLocal = !hideLocal;
+      document.getElementById('stage').classList.toggle('hide-local-cursor', hideLocal);
+      btnLocal.textContent = hideLocal ? '🖱 Hiện chuột mình' : '🖱 Ẩn chuột mình';
+      btnLocal.style.background = hideLocal ? '#3b5ba5' : '';
+    });
+    // Ẩn con trỏ của HOST khỏi luồng (best-effort: host re-capture không cursor).
+    let hideHost = false;
+    const btnHost = document.getElementById('btnHideHostCursor');
+    if (btnHost) btnHost.addEventListener('click', () => {
+      hideHost = !hideHost;
+      if (global.__meta) global.__meta.send({ type: 'cursor', hideHost });
+      btnHost.textContent = hideHost ? '🖱 Hiện chuột host' : '🖱 Ẩn chuột host';
+      btnHost.style.background = hideHost ? '#3b5ba5' : '';
+    });
   }
 
   function setScreens(screens) {

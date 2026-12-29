@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   getSignalingPort: () => ipcRenderer.invoke('get-signaling-port'),
   captureScreenSource: () => ipcRenderer.invoke('capture-screen-source'),
   listScreens: () => ipcRenderer.invoke('list-screens'),
+  setCaptureSource: (id) => ipcRenderer.invoke('set-capture-source', id),
 
   // Host signaling bridge
   hostStartSignaling: (ip) => ipcRenderer.invoke('host-start-signaling', ip),

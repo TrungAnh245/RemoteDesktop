@@ -46,6 +46,17 @@ function createWindow() {
     },
   });
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  // getDisplayMedia (chụp không-cursor) cần handler cấp nguồn; không hiện picker.
+  // Thêm vào đây không ảnh hưởng getUserMedia legacy đang dùng cho capture thường.
+  try {
+    mainWindow.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
+      desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
+        const src = sources.find((s) => s.id === pendingCaptureSourceId) || sources[0];
+        callback(src ? { video: src } : null);
+      }).catch(() => callback(null));
+    }, { useSystemPicker: false });
+  } catch (e) { uiLog('cursor', `setDisplayMediaRequestHandler lỗi: ${e && e.message}`, 'err'); }
 }
 
 // ---- IPC: host role ----
@@ -107,6 +118,10 @@ ipcMain.handle('capture-screen-source', async () => {
   const sources = await desktopCapturer.getSources({ types: ['screen'] });
   return sources.length ? sources[0].id : null;
 });
+
+// Nguồn mà getDisplayMedia (chụp không-cursor) sẽ dùng; renderer set trước khi gọi.
+let pendingCaptureSourceId = null;
+ipcMain.handle('set-capture-source', (_evt, id) => { pendingCaptureSourceId = id; return true; });
 
 // Liệt kê các màn hình (nguồn capture + bounds + thumbnail) để viewer chọn.
 ipcMain.handle('list-screens', async () => {

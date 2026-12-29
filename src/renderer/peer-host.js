@@ -36,6 +36,18 @@
       });
     }
 
+    // Chụp KHÔNG kèm con trỏ host (best-effort). Electron getUserMedia legacy luôn
+    // nướng cursor vào video; getDisplayMedia + cursor:'never' có thể bỏ được (tuỳ
+    // phiên bản). Nguồn do setDisplayMediaRequestHandler ở main chọn theo id đã set.
+    async function captureScreenNoCursor(fps, sourceId) {
+      const id = sourceId || curId || (await window.api.captureScreenSource());
+      await window.api.setCaptureSource(id);
+      return navigator.mediaDevices.getDisplayMedia({
+        audio: false,
+        video: { frameRate: fps, cursor: 'never' },
+      });
+    }
+
     // Đa màn hình: liệt kê nguồn + bounds; mặc định màn đầu.
     let screens = [];
     try { screens = await window.api.listScreens(); } catch (e) { screens = []; }
@@ -60,6 +72,7 @@
     let iceBuf = null;
     let videoSender = null;
     let lockOn = false;
+    let hideHostCursor = false;
 
     // Khoá input host cần hook native chạy TRÊN MÁY HOST — phải start ở đây
     // (không chỉ ở viewer). Thiếu addon -> không khoá được, báo rõ thay vì giả vờ.
@@ -122,6 +135,28 @@
       }
     }
 
+    // Bật/tắt ẩn con trỏ host: re-capture bằng getDisplayMedia(cursor:never) hoặc
+    // getUserMedia thường, rồi replaceTrack. Lỗi -> giữ track đang chạy (an toàn).
+    async function setHostCursorHidden(hide) {
+      hideHostCursor = hide;
+      try {
+        const ns = hide
+          ? await captureScreenNoCursor(captureFps, curId)
+          : await captureScreen(captureFps, curId);
+        const nt = ns.getVideoTracks()[0];
+        nt.contentHint = 'motion';
+        if (videoSender) await videoSender.replaceTrack(nt);
+        stream.getTracks().forEach((t) => t.stop());
+        stream = ns; track = nt;
+        settings = nt.getSettings();
+        hostW = settings.width || hostW;
+        hostH = settings.height || hostH;
+        L.log('cursor', `host cursor ${hide ? 'ẩn (getDisplayMedia cursor:never)' : 'hiện'}; ${hostW}x${hostH}`);
+      } catch (e) {
+        L.err('cursor', `đổi chế độ chuột host lỗi (giữ nguyên): ${e && e.message}`);
+      }
+    }
+
     window.api.onSignalingError((m) => setStatus(`Lỗi signaling: ${m}`));
 
     window.api.onSignalingIn(async (msg) => {
@@ -164,6 +199,7 @@
             global.__meta.on('quality', applyQuality);
             global.__meta.on('lock-input', (m) => setLock({ type: 'meta', on: m.on }));
             global.__meta.on('select-screen', (m) => selectScreen(m.id));
+            global.__meta.on('cursor', (m) => setHostCursorHidden(!!m.hideHost));
             ClipboardSync.wireMeta(global.__meta);
             ClipboardSync.start();
             Chat.wireMeta(global.__meta);
