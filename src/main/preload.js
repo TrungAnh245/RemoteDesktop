@@ -17,8 +17,11 @@ contextBridge.exposeInMainWorld('api', {
   injectControl: (evt, hostW, hostH) =>
     ipcRenderer.send('inject-control', { evt, hostW, hostH }),
 
-  // Viewer: chặn + nhận tổ hợp phím OS-giành
-  enableKeyCapture: (list) => ipcRenderer.send('enable-key-capture', list),
-  disableKeyCapture: () => ipcRenderer.send('disable-key-capture'),
-  onGlobalShortcut: (cb) => ipcRenderer.on('global-shortcut', (_e, combo) => cb(combo)),
+  // Native low-level hook (viewer: phím đặc biệt; host: khoá input)
+  nativeHookAvailable: () => ipcRenderer.invoke('native-hook-available'),
+  nativeHookStart: () => ipcRenderer.send('native-hook-start'),
+  nativeHookStop: () => ipcRenderer.send('native-hook-stop'),
+  setSuppressKeys: (on) => ipcRenderer.send('native-hook-suppress', on),
+  setLockInput: (on) => ipcRenderer.send('native-hook-lock', on),
+  onNativeKey: (cb) => ipcRenderer.on('native-key', (_e, evt) => cb(evt)),
 });

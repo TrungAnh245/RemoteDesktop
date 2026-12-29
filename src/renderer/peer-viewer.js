@@ -1,8 +1,61 @@
 'use strict';
 
-// Renderer classic script. Phụ thuộc global: SignalingClient, Protocol, ControlCapture.
+// Renderer classic script. Phụ thuộc global: SignalingClient, Protocol, ControlCapture,
+// Engage, VkMap, MetaChannel.
 (function (global) {
   const RTC_CONFIG = { iceServers: [] }; // Tailscale lo mạng; không STUN/TURN.
+
+  // Forward phím khi "engaged" (click vào video). Native hook nuốt + chuyển phím
+  // đặc biệt; nếu addon vắng -> fallback DOM best-effort (chỉ khi engaged).
+  function attachKeyForwarding(video, dc, engageState) {
+    const sendKey = (code, down) => {
+      if (code && dc.readyState === 'open') dc.send(Protocol.encodeControl({ t: 'key', code, down }));
+    };
+    let nativeOn = false;
+    const updateSuppress = () => { if (nativeOn) window.api.setSuppressKeys(engageState.shouldSuppress()); };
+
+    const onDocMouseDown = (e) => {
+      if (video.contains(e.target)) engageState.onVideoClick();
+      else engageState.onOutsideClick();
+      updateSuppress();
+    };
+    const onBlur = () => { engageState.onOutsideClick(); updateSuppress(); };
+    document.addEventListener('mousedown', onDocMouseDown, true);
+    window.addEventListener('blur', onBlur);
+
+    // Nguồn phím 1: native hook (vk -> code).
+    const onNativeKey = (evt) => {
+      if (!engageState.shouldSuppress()) return;
+      sendKey(VkMap.vkToCode(evt.vk), evt.action === 'down');
+    };
+    // Nguồn phím 2: DOM fallback.
+    const onKeyDown = (e) => { if (!engageState.shouldSuppress() || e.repeat) return; e.preventDefault(); sendKey(e.code, true); };
+    const onKeyUp = (e) => { if (!engageState.shouldSuppress()) return; e.preventDefault(); sendKey(e.code, false); };
+    let detachKeys = () => {};
+
+    window.api.nativeHookAvailable().then((available) => {
+      if (available) {
+        nativeOn = true;
+        window.api.onNativeKey(onNativeKey);
+        window.api.nativeHookStart();
+        updateSuppress();
+      } else {
+        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('keyup', onKeyUp);
+        detachKeys = () => {
+          window.removeEventListener('keydown', onKeyDown);
+          window.removeEventListener('keyup', onKeyUp);
+        };
+      }
+    });
+
+    return function detach() {
+      document.removeEventListener('mousedown', onDocMouseDown, true);
+      window.removeEventListener('blur', onBlur);
+      detachKeys();
+      if (nativeOn) { try { window.api.setSuppressKeys(false); window.api.nativeHookStop(); } catch (e) {} }
+    };
+  }
 
   async function startViewerPeer({ setStatus, showStage, showPicker, hostIp }) {
     const port = await window.api.getSignalingPort();
@@ -51,16 +104,15 @@
     });
     signaling.onError(() => setStatus('Lỗi kênh signaling.'));
 
+    const engageState = Engage.createEngageState();
+    global.__engage = engageState; // chat (Task 10) gọi onChatFocus
+    let detachEngage = null;
+
     dc.onopen = () => {
       detachCapture = ControlCapture.attachControlCapture(video, (evt) => {
         if (dc.readyState === 'open') dc.send(Protocol.encodeControl(evt));
       });
-      // Hook phím đặc biệt (Alt+Tab, phím Windows) — Task 8.
-      if (global.KeyHook) {
-        global.__keyHook = global.KeyHook.startKeyHook((evt) => {
-          if (dc.readyState === 'open') dc.send(Protocol.encodeControl(evt));
-        });
-      }
+      detachEngage = attachKeyForwarding(video, dc, engageState);
     };
 
     const offer = await pc.createOffer();
@@ -71,7 +123,8 @@
     function cleanup() {
       if (global.ViewerToolbar) global.ViewerToolbar.hide();
       if (detachCapture) detachCapture();
-      if (global.__keyHook) { global.__keyHook.stop(); global.__keyHook = null; }
+      if (detachEngage) detachEngage();
+      global.__engage = null;
       global.__meta = null;
       try { metaCh.channel.close(); } catch {}
       try { dc.close(); } catch {}

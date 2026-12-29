@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, desktopCapturer, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer } = require('electron');
 const path = require('path');
 
 const { findTailscaleIp } = require('./tailscale');
@@ -71,27 +71,27 @@ ipcMain.handle('capture-screen-source', async () => {
   return sources.length ? sources[0].id : null;
 });
 
-// ---- Viewer: chặn + chuyển tiếp tổ hợp phím OS-giành qua globalShortcut ----
-ipcMain.on('enable-key-capture', (_evt, list) => {
-  globalShortcut.unregisterAll();
-  for (const combo of list) {
-    try {
-      globalShortcut.register(combo, () => {
-        if (mainWindow) mainWindow.webContents.send('global-shortcut', combo);
-      });
-    } catch {
-      // Một số tổ hợp bị Windows giữ cứng — bỏ qua, ghi nhận hạn chế ở README.
-    }
-  }
+// ---- Native low-level hook ----
+let hookStarted = false;
+ipcMain.handle('native-hook-available', () => nativeHook.available);
+ipcMain.on('native-hook-start', () => {
+  if (hookStarted || !nativeHook.available) return;
+  hookStarted = true;
+  nativeHook.start((evt) => {
+    if (mainWindow) mainWindow.webContents.send('native-key', evt);
+  });
 });
-
-ipcMain.on('disable-key-capture', () => {
-  globalShortcut.unregisterAll();
+ipcMain.on('native-hook-stop', () => {
+  if (!hookStarted) return;
+  hookStarted = false;
+  try { nativeHook.stop(); } catch {}
 });
+ipcMain.on('native-hook-suppress', (_evt, on) => nativeHook.setSuppressKeys(on));
+ipcMain.on('native-hook-lock', (_evt, on) => nativeHook.setLockInput(on));
 
 app.whenReady().then(createWindow);
 
-app.on('will-quit', () => { globalShortcut.unregisterAll(); try { nativeHook.stop(); } catch {} });
+app.on('will-quit', () => { try { nativeHook.stop(); } catch {} });
 
 app.on('window-all-closed', () => {
   if (hostServer) hostServer.close();
