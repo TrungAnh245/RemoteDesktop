@@ -85,6 +85,7 @@
           <option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
         </select>
       </label>
+      <button id="btnLockHost" type="button" title="Khoá bàn phím/chuột tại máy host">🔒 Khoá host</button>
     </div>
     <video id="remoteVideo" autoplay playsinline></video>
   </div>
@@ -92,6 +93,10 @@
   <div id="hostActive">
     <h1>Đang chia sẻ màn hình</h1>
     <p id="hostInfo">Chờ máy điều khiển kết nối…</p>
+    <p id="lockHint" style="display:none;color:#f5a97f;max-width:460px">
+      🔒 Bàn phím/chuột máy này đang bị khoá bởi máy điều khiển. Nhấn
+      <b>Ctrl+Alt+Del</b> để lấy lại quyền.
+    </p>
     <button id="btnStopHost">Dừng chia sẻ</button>
   </div>
 
@@ -103,6 +108,7 @@
   <script src="../shared/video-params.js"></script>
   <script src="../shared/sdp-codec.js"></script>
   <script src="../shared/vk-map.js"></script>
+  <script src="../shared/lock-policy.js"></script>
   <script src="./meta-channel.js"></script>
   <script src="./signaling-client.js"></script>
   <script src="./control-capture.js"></script>

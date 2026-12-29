@@ -14,12 +14,20 @@
     global.__meta.send({ type: 'quality', bitrateMbps, fps, scale });
   }
 
+  let lockOn = false;
   function wire() {
     if (wired) return;
     wired = true;
     ['qBitrate', 'qFps', 'qScale'].forEach((id) => {
       document.getElementById(id).addEventListener('input', sendQuality);
       document.getElementById(id).addEventListener('change', sendQuality);
+    });
+    const lockBtn = document.getElementById('btnLockHost');
+    lockBtn.addEventListener('click', () => {
+      lockOn = !lockOn;
+      if (global.__meta) global.__meta.send({ type: 'lock-input', on: lockOn });
+      lockBtn.textContent = lockOn ? '🔓 Mở khoá host' : '🔒 Khoá host';
+      lockBtn.style.background = lockOn ? '#b4524f' : '';
     });
   }
 

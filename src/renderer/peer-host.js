@@ -48,6 +48,14 @@
     let pc = null;
     let iceBuf = null;
     let videoSender = null;
+    let lockOn = false;
+
+    function setLock(event) {
+      lockOn = LockPolicy.nextLock(lockOn, event);
+      window.api.setLockInput(lockOn);
+      const hint = document.getElementById('lockHint');
+      if (hint) hint.style.display = lockOn ? 'block' : 'none';
+    }
 
     async function applyQuality(q) {
       // Nâng FPS trên mức capture cần re-capture + replaceTrack (không renegotiate).
@@ -87,6 +95,7 @@
         pc.onconnectionstatechange = () => {
           if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
             setStatus('Máy điều khiển đã ngắt. Vẫn đang chia sẻ, chờ kết nối mới…');
+            setLock({ type: 'connect-close' }); // auto-nhả khoá khi mất kết nối
           }
         };
         pc.ondatachannel = (ev) => {
@@ -94,6 +103,7 @@
           if (ch.label === 'meta') {
             global.__meta = MetaChannel.attachMeta(ch);
             global.__meta.on('quality', applyQuality);
+            global.__meta.on('lock-input', (m) => setLock({ type: 'meta', on: m.on }));
             return;
           }
           // kênh 'control'
