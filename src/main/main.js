@@ -93,6 +93,13 @@ ipcMain.handle('host-start-signaling', async (_evt, ip) => {
       uiLog('inject', `KHÔNG tạo được injector (nut-js lỗi nạp): ${e && e.message}`, 'err');
     }
   }
+  // QUAN TRỌNG: host chia sẻ chính màn hình của nó, nên viewer có thể vô tình
+  // kéo thanh tiêu đề / đổi cỡ cửa sổ Remote Desktop này. Trên Windows việc đó
+  // đưa cửa sổ vào VÒNG LẶP MODAL (di chuyển/đổi cỡ) chạy ngay trên luồng main
+  // của Electron -> ĐÓNG BĂNG toàn bộ main (kể cả bơm chuột) cho tới khi thoát
+  // loop, rồi xả một tràng click cũ sai chỗ. Khoá di chuyển/đổi cỡ khi chia sẻ
+  // để không bao giờ vào modal loop đó.
+  try { mainWindow.setMovable(false); mainWindow.setResizable(false); uiLog('win', 'đã khoá di chuyển/đổi cỡ cửa sổ host khi chia sẻ (tránh đóng băng main).'); } catch (_) {}
   uiLog('signaling', `Host mở signaling server trên ${ip}:${SIGNALING_PORT}…`);
   hostServer = startSignalingServer(ip, SIGNALING_PORT, {
     onMessage: (msg) => {
@@ -121,24 +128,44 @@ ipcMain.on('host-signaling-out', (_evt, msg) => {
 });
 
 // Host renderer forwards decoded control events here to inject on this machine.
+// Hàng đợi bơm: gộp các mm (di chuột) LIÊN TIẾP thành điểm mới nhất để không
+// ngập, và xử lý TUẦN TỰ (single-flight) để không có hàng trăm promise chồng
+// nhau. Giữ nguyên thứ tự down/move/up nên kéo-thả vẫn đúng. Nếu main có kẹt
+// chốc lát, số mm dồn lại chỉ còn 1 -> sau đó không xả một tràng click cũ.
 let injectSeq = 0;
+const injectQueue = [];
+let injectDraining = false;
+
+async function drainInject() {
+  injectDraining = true;
+  try {
+    while (injectQueue.length) {
+      const item = injectQueue.shift();
+      const { evt, hostW, hostH, bounds, sentAt, seq } = item;
+      if (evt && evt.t && evt.t !== 'mm') {
+        const gap = sentAt ? Date.now() - sentAt : -1;
+        uiLog('inject', `#${seq} thực thi ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (gapIPC=${gap}ms q=${injectQueue.length})`);
+        if (gap > 300) uiLog('inject', `#${seq} ⚠ trễ ${gap}ms — main đang bận/đóng băng?`, 'err');
+      }
+      await injector.injectControl(evt, hostW, hostH, bounds);
+    }
+  } finally {
+    injectDraining = false;
+  }
+}
+
 ipcMain.on('inject-control', (_evt, { evt, hostW, hostH, bounds, sentAt }) => {
   if (!injector) { uiLog('inject', 'injector CHƯA sẵn sàng — bỏ sự kiện', 'err'); return; }
   injectSeq++;
-  const seq = injectSeq;
-  const gap = sentAt ? Date.now() - sentAt : -1; // độ trễ renderer -> main (ms)
-  const isMove = evt && evt.t === 'mm';
-  if (evt && evt.t && !isMove) {
-    uiLog('inject', `#${seq} thực thi ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (gapIPC=${gap}ms hostW=${hostW} hostH=${hostH} bounds=${bounds ? 'có' : 'không'})`);
+  const item = { evt, hostW, hostH, bounds, sentAt, seq: injectSeq };
+  // Gộp mm liên tiếp: nếu cuối hàng đã là mm thì thay bằng điểm mới nhất.
+  const last = injectQueue[injectQueue.length - 1];
+  if (evt && evt.t === 'mm' && last && last.evt && last.evt.t === 'mm') {
+    injectQueue[injectQueue.length - 1] = item;
+  } else {
+    injectQueue.push(item);
   }
-  // gap IPC lớn = renderer bị throttle/nghẽn (vd cửa sổ host minimize). Báo rõ.
-  if (gap > 150) uiLog('inject', `#${seq} ⚠ IPC trễ ${gap}ms — renderer bị throttle/nghẽn`, 'err');
-  const t0 = Date.now();
-  Promise.resolve(injector.injectControl(evt, hostW, hostH, bounds)).then(() => {
-    const dt = Date.now() - t0;
-    // nut-js chậm bất thường (không phải gap IPC) -> tách riêng lỗi bơm.
-    if (dt > 100 && !isMove) uiLog('inject', `#${seq} ↳ nut-js ${evt.t} xong sau ${dt}ms (CHẬM)`, 'err');
-  });
+  if (!injectDraining) drainInject();
 });
 
 ipcMain.handle('capture-screen-source', async () => {
