@@ -179,9 +179,13 @@
             return;
           }
           // kênh 'control'
+          L.log('ctrl', `kênh control nhận (readyState=${ch.readyState}).`);
+          ch.onopen = () => L.log('ctrl', 'kênh control OPEN tại host.');
           ch.onmessage = (m) => {
             let evt;
-            try { evt = Protocol.decodeControl(m.data); } catch { return; }
+            try { evt = Protocol.decodeControl(m.data); }
+            catch (e) { L.err('ctrl', `decode lỗi: ${e && e.message}`); return; }
+            if (evt.t !== 'mm') L.log('ctrl', `host nhận ${evt.t} ${evt.button || evt.code || ''} down=${evt.down}`);
             window.api.injectControl(evt, hostW, hostH, curBounds);
           };
         };

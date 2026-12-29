@@ -166,7 +166,12 @@
     dc.onopen = () => {
       L.log('viewer', 'data channel "control" mở — điều khiển sẵn sàng.');
       detachCapture = ControlCapture.attachControlCapture(video, (evt) => {
-        if (dc.readyState === 'open') dc.send(Protocol.encodeControl(evt));
+        if (dc.readyState === 'open') {
+          dc.send(Protocol.encodeControl(evt));
+          if (evt.t !== 'mm') L.log('ctrl', `viewer gửi ${evt.t} ${evt.button || ''} down=${evt.down}`);
+        } else if (evt.t !== 'mm') {
+          L.warn('ctrl', `kênh control chưa mở (${dc.readyState}) — bỏ ${evt.t}`);
+        }
       });
       detachEngage = attachKeyForwarding(video, dc, engageState);
     };

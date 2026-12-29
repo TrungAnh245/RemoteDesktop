@@ -59,7 +59,14 @@ ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);
 // injection. Renderer calls these to run signaling and to inject control.
 ipcMain.handle('host-start-signaling', async (_evt, ip) => {
   if (hostServer) hostServer.close();
-  injector = injector || createInjector();
+  if (!injector) {
+    try {
+      injector = createInjector((m) => uiLog('inject', m, 'err'));
+      uiLog('inject', 'injector (nut-js) khởi tạo OK.');
+    } catch (e) {
+      uiLog('inject', `KHÔNG tạo được injector (nut-js lỗi nạp): ${e && e.message}`, 'err');
+    }
+  }
   uiLog('signaling', `Host mở signaling server trên ${ip}:${SIGNALING_PORT}…`);
   hostServer = startSignalingServer(ip, SIGNALING_PORT, {
     onMessage: (msg) => {
@@ -89,7 +96,11 @@ ipcMain.on('host-signaling-out', (_evt, msg) => {
 
 // Host renderer forwards decoded control events here to inject on this machine.
 ipcMain.on('inject-control', (_evt, { evt, hostW, hostH, bounds }) => {
-  if (injector) injector.injectControl(evt, hostW, hostH, bounds);
+  if (!injector) { uiLog('inject', 'injector CHƯA sẵn sàng — bỏ sự kiện', 'err'); return; }
+  if (evt && evt.t && evt.t !== 'mm') {
+    uiLog('inject', `thực thi ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (hostW=${hostW} hostH=${hostH} bounds=${bounds ? 'có' : 'không'})`);
+  }
+  injector.injectControl(evt, hostW, hostH, bounds);
 });
 
 ipcMain.handle('capture-screen-source', async () => {

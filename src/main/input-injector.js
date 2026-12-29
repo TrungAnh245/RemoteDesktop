@@ -57,7 +57,7 @@ function mapCode(Key, code) {
 
 // --- Injector thật (dùng native nut-js) ---
 
-function createInjector() {
+function createInjector(onError) {
   const nut = require('@nut-tree-fork/nut-js');
   const { mouse, keyboard, Button, Key, Point } = nut;
   mouse.config.autoDelayMs = 0;
@@ -98,7 +98,8 @@ function createInjector() {
       }
     } catch (err) {
       // Một sự kiện lỗi không được làm sập vòng điều khiển.
-      console.error('inject lỗi:', err && err.message);
+      const msg = `inject ${evt && evt.t} lỗi: ${err && err.message}`;
+      if (onError) onError(msg); else console.error(msg);
     }
   }
 
