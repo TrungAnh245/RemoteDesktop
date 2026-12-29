@@ -13,6 +13,7 @@
     };
     let nativeOn = false;
     const updateSuppress = () => { if (nativeOn) window.api.setSuppressKeys(engageState.shouldSuppress()); };
+    global.__updateSuppress = updateSuppress; // chat gọi khi focus input
 
     const onDocMouseDown = (e) => {
       if (video.contains(e.target)) engageState.onVideoClick();
@@ -73,6 +74,7 @@
     const metaCh = MetaChannel.attachMeta(pc.createDataChannel('meta', { ordered: true }));
     global.__meta = metaCh; // các tính năng (quality, clip, chat, screen, lock) dùng chung
     ClipboardSync.wireMeta(metaCh);
+    Chat.wireMeta(metaCh);
     metaCh.on('screen-list', (m) => { if (global.ViewerToolbar) global.ViewerToolbar.setScreens(m.screens); });
     FileTransfer.attach(pc.createDataChannel('file', { ordered: true }));
     pc.addTransceiver('video', { direction: 'recvonly' });
@@ -86,6 +88,7 @@
       showStage();
       if (global.ViewerToolbar) global.ViewerToolbar.show();
       ClipboardSync.start();
+      const cb = document.getElementById('btnChat'); if (cb) cb.style.display = 'block';
       setStatus(`Đang điều khiển ${hostIp}.`);
     };
     pc.onicecandidate = (ev) => {
@@ -129,7 +132,10 @@
       if (detachCapture) detachCapture();
       if (detachEngage) detachEngage();
       ClipboardSync.stop();
+      Chat.reset();
+      const cb = document.getElementById('btnChat'); if (cb) cb.style.display = 'none';
       global.__engage = null;
+      global.__updateSuppress = null;
       global.__meta = null;
       try { metaCh.channel.close(); } catch {}
       try { dc.close(); } catch {}

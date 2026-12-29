@@ -40,4 +40,7 @@ contextBridge.exposeInMainWorld('api', {
   clipWatchStop: () => ipcRenderer.send('clip-watch-stop'),
   clipApply: (info) => ipcRenderer.send('clip-apply', info),
   onClipLocal: (cb) => ipcRenderer.on('clip-local', (_e, c) => cb(c)),
+
+  // Ghi màn hình
+  saveRecording: (bytes) => ipcRenderer.invoke('save-recording', bytes),
 });

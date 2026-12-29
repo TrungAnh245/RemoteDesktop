@@ -121,6 +121,8 @@
             setStatus('Máy điều khiển đã ngắt. Vẫn đang chia sẻ, chờ kết nối mới…');
             setLock({ type: 'connect-close' }); // auto-nhả khoá khi mất kết nối
             ClipboardSync.stop();
+            Chat.reset();
+            const cb = document.getElementById('btnChat'); if (cb) cb.style.display = 'none';
           }
         };
         pc.ondatachannel = (ev) => {
@@ -132,6 +134,8 @@
             global.__meta.on('select-screen', (m) => selectScreen(m.id));
             ClipboardSync.wireMeta(global.__meta);
             ClipboardSync.start();
+            Chat.wireMeta(global.__meta);
+            const cb = document.getElementById('btnChat'); if (cb) cb.style.display = 'block';
             // Gửi danh sách màn hình để viewer chọn.
             global.__meta.send({ type: 'screen-list', screens });
             return;

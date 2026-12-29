@@ -32,6 +32,9 @@
     document.getElementById('qScreen').addEventListener('change', (e) => {
       if (global.__meta) global.__meta.send({ type: 'select-screen', id: e.target.value });
     });
+    document.getElementById('btnRecord').addEventListener('click', () => {
+      if (global.Recorder) global.Recorder.toggle(document.getElementById('remoteVideo'));
+    });
   }
 
   function setScreens(screens) {

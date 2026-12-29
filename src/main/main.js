@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog } = require('electron');
 const path = require('path');
 
 const { findTailscaleIp } = require('./tailscale');
@@ -127,6 +127,16 @@ ipcMain.handle('read-file-for-send', async (_evt, p) => {
     const bytes = await fs.promises.readFile(p);
     return { name: path.basename(p), bytes };
   } catch (e) { return null; }
+});
+
+// ---- Lưu bản ghi màn hình (.webm) ----
+ipcMain.handle('save-recording', async (_evt, bytes) => {
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const def = path.join(app.getPath('downloads'), `remote-rec-${ts}.webm`);
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, { defaultPath: def });
+  if (canceled || !filePath) return null;
+  await fs.promises.writeFile(filePath, Buffer.from(bytes));
+  return filePath;
 });
 
 app.whenReady().then(createWindow);
