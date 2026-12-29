@@ -55,6 +55,13 @@ function createWindow() {
   // Belt-and-suspenders: một số build Electron tôn trọng gọi runtime này hơn.
   try { mainWindow.webContents.setBackgroundThrottling(false); } catch (_) {}
 
+  // Log vòng đời cửa sổ host: để đối chiếu khi control nghẽn (vd viewer bấm
+  // minimize cửa sổ Remote Desktop trên host) — mốc minimize/restore/blur sẽ
+  // xuất hiện ngay cạnh các dòng 'IPC trễ' nếu đó là nguyên nhân.
+  ['minimize', 'restore', 'show', 'hide', 'focus', 'blur', 'maximize', 'unmaximize'].forEach((ev) => {
+    try { mainWindow.on(ev, () => uiLog('win', `cửa sổ host: ${ev}`)); } catch (_) {}
+  });
+
   // getDisplayMedia (chụp không-cursor) cần handler cấp nguồn; không hiện picker.
   // Thêm vào đây không ảnh hưởng getUserMedia legacy đang dùng cho capture thường.
   try {
@@ -114,12 +121,24 @@ ipcMain.on('host-signaling-out', (_evt, msg) => {
 });
 
 // Host renderer forwards decoded control events here to inject on this machine.
-ipcMain.on('inject-control', (_evt, { evt, hostW, hostH, bounds }) => {
+let injectSeq = 0;
+ipcMain.on('inject-control', (_evt, { evt, hostW, hostH, bounds, sentAt }) => {
   if (!injector) { uiLog('inject', 'injector CHƯA sẵn sàng — bỏ sự kiện', 'err'); return; }
-  if (evt && evt.t && evt.t !== 'mm') {
-    uiLog('inject', `thực thi ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (hostW=${hostW} hostH=${hostH} bounds=${bounds ? 'có' : 'không'})`);
+  injectSeq++;
+  const seq = injectSeq;
+  const gap = sentAt ? Date.now() - sentAt : -1; // độ trễ renderer -> main (ms)
+  const isMove = evt && evt.t === 'mm';
+  if (evt && evt.t && !isMove) {
+    uiLog('inject', `#${seq} thực thi ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (gapIPC=${gap}ms hostW=${hostW} hostH=${hostH} bounds=${bounds ? 'có' : 'không'})`);
   }
-  injector.injectControl(evt, hostW, hostH, bounds);
+  // gap IPC lớn = renderer bị throttle/nghẽn (vd cửa sổ host minimize). Báo rõ.
+  if (gap > 150) uiLog('inject', `#${seq} ⚠ IPC trễ ${gap}ms — renderer bị throttle/nghẽn`, 'err');
+  const t0 = Date.now();
+  Promise.resolve(injector.injectControl(evt, hostW, hostH, bounds)).then(() => {
+    const dt = Date.now() - t0;
+    // nut-js chậm bất thường (không phải gap IPC) -> tách riêng lỗi bơm.
+    if (dt > 100 && !isMove) uiLog('inject', `#${seq} ↳ nut-js ${evt.t} xong sau ${dt}ms (CHẬM)`, 'err');
+  });
 });
 
 ipcMain.handle('capture-screen-source', async () => {

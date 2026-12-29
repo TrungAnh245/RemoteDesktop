@@ -217,11 +217,15 @@
           // kênh 'control'
           L.log('ctrl', `kênh control nhận (readyState=${ch.readyState}).`);
           ch.onopen = () => L.log('ctrl', 'kênh control OPEN tại host.');
+          let ctrlRecvSeq = 0;
           ch.onmessage = (m) => {
+            ctrlRecvSeq++;
             let evt;
             try { evt = Protocol.decodeControl(m.data); }
             catch (e) { L.err('ctrl', `decode lỗi: ${e && e.message}`); return; }
-            if (evt.t !== 'mm') L.log('ctrl', `host nhận ${evt.t} ${evt.button || evt.code || ''} down=${evt.down}`);
+            // buffered>0 = data channel đang nghẽn (gói dồn chưa xử lý kịp).
+            if (evt.t !== 'mm') L.log('ctrl', `host nhận #${ctrlRecvSeq} ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (buf=${ch.bufferedAmount})`);
+            else if (ctrlRecvSeq % 120 === 0) L.log('ctrl', `host nhận #${ctrlRecvSeq} mm (${evt.x | 0},${evt.y | 0}) buf=${ch.bufferedAmount}`);
             window.api.injectControl(evt, hostW, hostH, curBounds);
           };
         };

@@ -165,10 +165,14 @@
 
     dc.onopen = () => {
       L.log('viewer', 'data channel "control" mở — điều khiển sẵn sàng.');
+      let sendSeq = 0;
       detachCapture = ControlCapture.attachControlCapture(video, (evt) => {
         if (dc.readyState === 'open') {
           dc.send(Protocol.encodeControl(evt));
-          if (evt.t !== 'mm') L.log('ctrl', `viewer gửi ${evt.t} ${evt.button || ''} down=${evt.down}`);
+          sendSeq++;
+          // buf>0 = kênh đang nghẽn phía gửi; seq để đối chiếu với 'host nhận #'.
+          if (evt.t !== 'mm') L.log('ctrl', `viewer gửi #${sendSeq} ${evt.t} ${evt.button || ''} down=${evt.down} (buf=${dc.bufferedAmount})`);
+          else if (sendSeq % 120 === 0) L.log('ctrl', `viewer gửi #${sendSeq} mm buf=${dc.bufferedAmount}`);
         } else if (evt.t !== 'mm') {
           L.warn('ctrl', `kênh control chưa mở (${dc.readyState}) — bỏ ${evt.t}`);
         }

@@ -17,7 +17,9 @@ contextBridge.exposeInMainWorld('api', {
 
   // Host input injection
   injectControl: (evt, hostW, hostH, bounds) =>
-    ipcRenderer.send('inject-control', { evt, hostW, hostH, bounds }),
+    // sentAt: mốc thời gian renderer gửi, để main đo gap IPC (cùng máy -> cùng
+    // đồng hồ -> đo chính xác độ trễ do throttle/nghẽn tiến trình).
+    ipcRenderer.send('inject-control', { evt, hostW, hostH, bounds, sentAt: Date.now() }),
 
   // Native low-level hook (viewer: phím đặc biệt; host: khoá input)
   nativeHookAvailable: () => ipcRenderer.invoke('native-hook-available'),
