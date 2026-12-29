@@ -1,8 +1,10 @@
 'use strict';
 
-// Renderer classic script. Phụ thuộc global: Protocol.
+// Renderer classic script. Phụ thuộc global: Protocol, MetaChannel, IceQueue, VideoParams.
 (function (global) {
   const RTC_CONFIG = { iceServers: [] };
+  const CODEC = 'H264'; // chốt từ spike Task 0
+  const DEFAULT_QUALITY = { bitrateMbps: 25, fps: 30, scale: 1 };
 
   async function startHostPeer({ setStatus, showPicker, ip }) {
     const res = await window.api.hostStartSignaling(ip);
@@ -12,40 +14,72 @@
       return;
     }
 
-    const sourceId = await window.api.captureScreenSource();
-    if (!sourceId) {
-      setStatus('Không lấy được nguồn màn hình.');
+    async function captureScreen(fps) {
+      const sourceId = await window.api.captureScreenSource();
+      if (!sourceId) throw new Error('Không lấy được nguồn màn hình.');
+      return navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          mandatory: {
+            chromeMediaSource: 'desktop',
+            chromeMediaSourceId: sourceId,
+            maxWidth: 3840,
+            maxHeight: 2160,
+            maxFrameRate: fps,
+          },
+        },
+      });
+    }
+
+    let captureFps = DEFAULT_QUALITY.fps;
+    let stream;
+    try {
+      stream = await captureScreen(captureFps);
+    } catch (e) {
+      setStatus(String(e.message || e));
       return;
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        mandatory: {
-          chromeMediaSource: 'desktop',
-          chromeMediaSourceId: sourceId,
-          maxWidth: 3840,
-          maxHeight: 2160,
-          maxFrameRate: 30,
-        },
-      },
-    });
-
-    const track = stream.getVideoTracks()[0];
+    let track = stream.getVideoTracks()[0];
+    track.contentHint = 'motion';
     const settings = track.getSettings();
     const hostW = settings.width || window.screen.width;
     const hostH = settings.height || window.screen.height;
 
     let pc = null;
     let iceBuf = null;
+    let videoSender = null;
+
+    async function applyQuality(q) {
+      // Nâng FPS trên mức capture cần re-capture + replaceTrack (không renegotiate).
+      if (q.fps > captureFps) {
+        try {
+          const ns = await captureScreen(q.fps);
+          const nt = ns.getVideoTracks()[0];
+          nt.contentHint = 'motion';
+          if (videoSender) await videoSender.replaceTrack(nt);
+          stream.getTracks().forEach((t) => t.stop());
+          stream = ns;
+          track = nt;
+          captureFps = q.fps;
+        } catch (e) { /* giữ track cũ nếu re-capture lỗi */ }
+      }
+      if (videoSender) {
+        const p = videoSender.getParameters();
+        if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        Object.assign(p.encodings[0], VideoParams.buildEncoding(q));
+        try { await videoSender.setParameters(p); } catch (e) { /* bỏ qua */ }
+      }
+    }
 
     window.api.onSignalingError((m) => setStatus(`Lỗi signaling: ${m}`));
 
     window.api.onSignalingIn(async (msg) => {
       if (msg.kind === 'offer') {
-        if (pc) { try { pc.close(); } catch {} global.__meta = null; } // đóng kết nối cũ khi viewer nối lại
+        if (pc) { try { pc.close(); } catch {} global.__meta = null; }
         pc = new RTCPeerConnection(RTC_CONFIG);
         iceBuf = IceQueue.createCandidateBuffer();
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+        videoSender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
 
         pc.onicecandidate = (ev) => {
           if (ev.candidate) window.api.hostSignalingOut({ kind: 'candidate', data: ev.candidate });
@@ -59,6 +93,7 @@
           const ch = ev.channel;
           if (ch.label === 'meta') {
             global.__meta = MetaChannel.attachMeta(ch);
+            global.__meta.on('quality', applyQuality);
             return;
           }
           // kênh 'control'
@@ -71,12 +106,13 @@
 
         await pc.setRemoteDescription(msg.data);
         const answer = await pc.createAnswer();
+        if (global.SdpCodec) answer.sdp = SdpCodec.preferCodec(answer.sdp, CODEC);
         await pc.setLocalDescription(answer);
         window.api.hostSignalingOut({ kind: 'answer', data: pc.localDescription });
         iceBuf.markReady((c) => pc.addIceCandidate(c).catch(() => {}));
+        await applyQuality(DEFAULT_QUALITY);
         setStatus('Đã có máy điều khiển kết nối.');
       } else if (msg.kind === 'candidate') {
-        // Đệm candidate nếu tới trước khi set remote description.
         if (iceBuf) iceBuf.offer(msg.data, (c) => pc.addIceCandidate(c).catch(() => {}));
       }
     });

@@ -28,6 +28,7 @@
     pc.ontrack = (ev) => {
       video.srcObject = ev.streams[0];
       showStage();
+      if (global.ViewerToolbar) global.ViewerToolbar.show();
       setStatus(`Đang điều khiển ${hostIp}.`);
     };
     pc.onicecandidate = (ev) => {
@@ -63,10 +64,12 @@
     };
 
     const offer = await pc.createOffer();
+    if (global.SdpCodec) offer.sdp = SdpCodec.preferCodec(offer.sdp, 'H264');
     await pc.setLocalDescription(offer);
     signaling.sendOffer(pc.localDescription);
 
     function cleanup() {
+      if (global.ViewerToolbar) global.ViewerToolbar.hide();
       if (detachCapture) detachCapture();
       if (global.__keyHook) { global.__keyHook.stop(); global.__keyHook = null; }
       global.__meta = null;
