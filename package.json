@@ -17,7 +17,7 @@
     "files": ["src/**/*", "package.json", "native/lowlevel-hook/index.js", "native/lowlevel-hook/build/Release/*.node"],
     "asarUnpack": ["native/lowlevel-hook/build/Release/*.node"],
     "win": {
-      "target": "nsis"
+      "target": ["nsis", "portable"]
     }
   },
   "author": "khoidv1",
