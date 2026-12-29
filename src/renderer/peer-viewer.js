@@ -94,7 +94,15 @@
     const video = document.getElementById('remoteVideo');
     let detachCapture = null;
 
+    let connectWatchdog = setTimeout(() => {
+      if (pc.connectionState !== 'connected') {
+        setStatus(`Signaling đã thông nhưng không thiết lập được media với ${hostIp}. `
+          + 'Kiểm tra: host còn bật chia sẻ, tường lửa cho phép, và cả hai máy đã chạy bản app mới nhất.');
+      }
+    }, 12000);
+
     pc.ontrack = (ev) => {
+      if (connectWatchdog) { clearTimeout(connectWatchdog); connectWatchdog = null; }
       video.srcObject = ev.streams[0];
       showStage();
       if (global.ViewerToolbar) global.ViewerToolbar.show();
@@ -139,6 +147,7 @@
     signaling.sendOffer(pc.localDescription);
 
     function cleanup() {
+      if (connectWatchdog) { clearTimeout(connectWatchdog); connectWatchdog = null; }
       if (global.ViewerToolbar) global.ViewerToolbar.hide();
       if (detachCapture) detachCapture();
       if (detachEngage) detachEngage();

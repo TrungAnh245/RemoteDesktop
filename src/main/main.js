@@ -13,6 +13,11 @@ const fs = require('fs');
 
 const SIGNALING_PORT = 47800;
 
+// Chromium mặc định giấu IP cục bộ sau tên mDNS ".local" trong ICE candidate.
+// Hai máy khác nhau không phân giải ".local" của nhau qua Tailscale => ICE không ghép
+// được cặp => media không chảy dù signaling đã thông. Tắt đi để phát IP thật (100.x).
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+
 let mainWindow = null;
 let hostServer = null;
 let injector = null;
