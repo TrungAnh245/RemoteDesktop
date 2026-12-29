@@ -72,6 +72,7 @@
     const dc = pc.createDataChannel('control');
     const metaCh = MetaChannel.attachMeta(pc.createDataChannel('meta', { ordered: true }));
     global.__meta = metaCh; // các tính năng (quality, clip, chat, screen, lock) dùng chung
+    FileTransfer.attach(pc.createDataChannel('file', { ordered: true }));
     pc.addTransceiver('video', { direction: 'recvonly' });
     const iceBuf = IceQueue.createCandidateBuffer();
 

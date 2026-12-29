@@ -24,4 +24,12 @@ contextBridge.exposeInMainWorld('api', {
   setSuppressKeys: (on) => ipcRenderer.send('native-hook-suppress', on),
   setLockInput: (on) => ipcRenderer.send('native-hook-lock', on),
   onNativeKey: (cb) => ipcRenderer.on('native-key', (_e, evt) => cb(evt)),
+
+  // Nhận file
+  fileBegin: (info) => ipcRenderer.send('file-begin', info),
+  fileChunk: (info) => ipcRenderer.send('file-chunk', info),
+  fileEnd: (info) => ipcRenderer.send('file-end', info),
+  onFileProgress: (cb) => ipcRenderer.on('file-progress', (_e, p) => cb(p)),
+  onFileDone: (cb) => ipcRenderer.on('file-done', (_e, p) => cb(p)),
+  openReceivedFolder: () => ipcRenderer.invoke('open-received-folder'),
 });

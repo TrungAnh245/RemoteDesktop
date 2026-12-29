@@ -1,12 +1,13 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, shell } = require('electron');
 const path = require('path');
 
 const { findTailscaleIp } = require('./tailscale');
 const { startSignalingServer } = require('./signaling-server');
 const { createInjector } = require('./input-injector');
 const { loadHook } = require('./native-hook');
+const fileReceiver = require('./file-receiver');
 
 const SIGNALING_PORT = 47800;
 
@@ -88,6 +89,18 @@ ipcMain.on('native-hook-stop', () => {
 });
 ipcMain.on('native-hook-suppress', (_evt, on) => nativeHook.setSuppressKeys(on));
 ipcMain.on('native-hook-lock', (_evt, on) => nativeHook.setLockInput(on));
+
+// ---- Nhận file ----
+ipcMain.on('file-begin', (_evt, { id, name, size }) => fileReceiver.begin(id, name, size));
+ipcMain.on('file-chunk', (_evt, { id, buf }) => {
+  const p = fileReceiver.chunk(id, buf);
+  if (p && mainWindow) mainWindow.webContents.send('file-progress', { id, ...p });
+});
+ipcMain.on('file-end', (_evt, { id }) => {
+  const p = fileReceiver.end(id);
+  if (mainWindow) mainWindow.webContents.send('file-done', { id, path: p });
+});
+ipcMain.handle('open-received-folder', () => shell.openPath(fileReceiver.dir()));
 
 app.whenReady().then(createWindow);
 

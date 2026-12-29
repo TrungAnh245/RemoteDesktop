@@ -106,6 +106,10 @@
             global.__meta.on('lock-input', (m) => setLock({ type: 'meta', on: m.on }));
             return;
           }
+          if (ch.label === 'file') {
+            FileTransfer.attach(ch);
+            return;
+          }
           // kênh 'control'
           ch.onmessage = (m) => {
             let evt;
