@@ -81,6 +81,15 @@
     }
 
     const pc = new RTCPeerConnection(RTC_CONFIG);
+
+    // --- Chẩn đoán ICE (dò lỗi kết nối media) ---
+    const diag = { gather: 'new', conn: 'new', localHost: 0, localSrflx: 0, localOther: 0, remote: 0, addrs: [] };
+    const typOf = (c) => { const m = / typ (\w+)/.exec(c || ''); return m ? m[1] : '?'; };
+    const ipOf = (c) => { const p = (c || '').split(' '); return p.length > 4 ? p[4] : '?'; };
+    pc.onicegatheringstatechange = () => { diag.gather = pc.iceGatheringState; };
+    pc.oniceconnectionstatechange = () => { diag.conn = pc.iceConnectionState; };
+    global.__iceDiag = diag;
+
     const dc = pc.createDataChannel('control');
     const metaCh = MetaChannel.attachMeta(pc.createDataChannel('meta', { ordered: true }));
     global.__meta = metaCh; // các tính năng (quality, clip, chat, screen, lock) dùng chung
@@ -96,10 +105,11 @@
 
     let connectWatchdog = setTimeout(() => {
       if (pc.connectionState !== 'connected') {
-        setStatus(`Signaling đã thông nhưng không thiết lập được media với ${hostIp}. `
-          + 'Kiểm tra: host còn bật chia sẻ, tường lửa cho phép, và cả hai máy đã chạy bản app mới nhất.');
+        setStatus(`[CHẨN ĐOÁN ICE] conn=${diag.conn} gather=${diag.gather}`
+          + ` | local: host=${diag.localHost} srflx=${diag.localSrflx} other=${diag.localOther}`
+          + ` | remote=${diag.remote} | IP: ${diag.addrs.join(', ') || '(không có)'}`);
       }
-    }, 12000);
+    }, 10000);
 
     pc.ontrack = (ev) => {
       if (connectWatchdog) { clearTimeout(connectWatchdog); connectWatchdog = null; }
@@ -111,7 +121,12 @@
       setStatus(`Đang điều khiển ${hostIp}.`);
     };
     pc.onicecandidate = (ev) => {
-      if (ev.candidate) signaling.sendCandidate(ev.candidate);
+      if (ev.candidate) {
+        const c = ev.candidate.candidate; const t = typOf(c);
+        if (t === 'host') { diag.localHost++; if (diag.addrs.length < 6) diag.addrs.push(ipOf(c)); }
+        else if (t === 'srflx') diag.localSrflx++; else diag.localOther++;
+        signaling.sendCandidate(ev.candidate);
+      }
     };
     pc.onconnectionstatechange = () => {
       if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
@@ -125,6 +140,7 @@
       iceBuf.markReady((c) => pc.addIceCandidate(c).catch(() => {}));
     });
     signaling.onCandidate((cand) => {
+      diag.remote++;
       // Đệm candidate tới trước khi answer được set, tránh rớt.
       iceBuf.offer(cand, (c) => pc.addIceCandidate(c).catch(() => {}));
     });
