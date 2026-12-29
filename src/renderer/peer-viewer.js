@@ -182,7 +182,10 @@
     L.log('viewer', 'Gửi offer tới host, chờ answer…');
     signaling.sendOffer(pc.localDescription);
 
+    let cleanedUp = false;
     function cleanup() {
+      if (cleanedUp) return; // tránh chạy 2 lần (nút Đóng + connectionstatechange)
+      cleanedUp = true;
       if (connectWatchdog) { clearTimeout(connectWatchdog); connectWatchdog = null; }
       if (global.ViewerToolbar) global.ViewerToolbar.hide();
       if (detachCapture) detachCapture();
@@ -198,8 +201,12 @@
       try { dc.close(); } catch {}
       try { pc.close(); } catch {}
       try { signaling.close(); } catch {}
+      global.__viewerDisconnect = null;
       showPicker();
     }
+
+    // Nút "Đóng" trên thanh công cụ gọi để ngắt sạch (host vẫn chia sẻ, nối lại được).
+    global.__viewerDisconnect = () => { L.log('viewer', 'Người dùng bấm Đóng — ngắt kết nối.'); cleanup(); };
   }
 
   global.startViewerPeer = startViewerPeer;

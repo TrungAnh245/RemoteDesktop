@@ -64,6 +64,35 @@
       btnHost.textContent = hideHost ? '🖱 Hiện chuột host' : '🖱 Ẩn chuột host';
       btnHost.style.background = hideHost ? '#3b5ba5' : '';
     });
+
+    // Dropdown kiểu UltraViewer: Màn hình / Tùy chọn.
+    function closeMenus() {
+      document.querySelectorAll('#viewerToolbar .vb-menu').forEach((m) => m.classList.remove('open'));
+    }
+    [['vbScreenBtn', 'vbScreenMenu'], ['vbOptionsBtn', 'vbOptionsMenu']].forEach(([bid, mid]) => {
+      const b = document.getElementById(bid);
+      const m = document.getElementById(mid);
+      if (!b || !m) return;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wasOpen = m.classList.contains('open');
+        closeMenus();
+        if (!wasOpen) m.classList.add('open');
+      });
+      m.addEventListener('click', (e) => e.stopPropagation()); // click trong menu không đóng
+    });
+    document.addEventListener('click', closeMenus); // click ra ngoài -> đóng menu
+
+    const chatBtn = document.getElementById('vbChatBtn');
+    if (chatBtn) chatBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (global.Chat) global.Chat.toggleOpen();
+    });
+
+    const disc = document.getElementById('btnDisconnect');
+    if (disc) disc.addEventListener('click', () => {
+      if (global.__viewerDisconnect) global.__viewerDisconnect();
+    });
   }
 
   function setScreens(screens) {
