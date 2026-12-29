@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, desktopCapturer, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen } = require('electron');
 const path = require('path');
 
 const { findTailscaleIp } = require('./tailscale');
@@ -65,13 +65,25 @@ ipcMain.on('host-signaling-out', (_evt, msg) => {
 });
 
 // Host renderer forwards decoded control events here to inject on this machine.
-ipcMain.on('inject-control', (_evt, { evt, hostW, hostH }) => {
-  if (injector) injector.injectControl(evt, hostW, hostH);
+ipcMain.on('inject-control', (_evt, { evt, hostW, hostH, bounds }) => {
+  if (injector) injector.injectControl(evt, hostW, hostH, bounds);
 });
 
 ipcMain.handle('capture-screen-source', async () => {
   const sources = await desktopCapturer.getSources({ types: ['screen'] });
   return sources.length ? sources[0].id : null;
+});
+
+// Liệt kê các màn hình (nguồn capture + bounds + thumbnail) để viewer chọn.
+ipcMain.handle('list-screens', async () => {
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'], thumbnailSize: { width: 240, height: 135 },
+  });
+  const displays = screen.getAllDisplays();
+  return sources.map((s, i) => {
+    const d = displays.find((dd) => String(dd.id) === String(s.display_id)) || displays[i] || displays[0];
+    return { id: s.id, name: s.name, bounds: d ? d.bounds : null, thumbnail: s.thumbnail.toDataURL() };
+  });
 });
 
 // ---- Native low-level hook ----

@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   getTailscaleIp: () => ipcRenderer.invoke('get-tailscale-ip'),
   getSignalingPort: () => ipcRenderer.invoke('get-signaling-port'),
   captureScreenSource: () => ipcRenderer.invoke('capture-screen-source'),
+  listScreens: () => ipcRenderer.invoke('list-screens'),
 
   // Host signaling bridge
   hostStartSignaling: (ip) => ipcRenderer.invoke('host-start-signaling', ip),
@@ -14,8 +15,8 @@ contextBridge.exposeInMainWorld('api', {
   onSignalingError: (cb) => ipcRenderer.on('signaling-error', (_e, m) => cb(m)),
 
   // Host input injection
-  injectControl: (evt, hostW, hostH) =>
-    ipcRenderer.send('inject-control', { evt, hostW, hostH }),
+  injectControl: (evt, hostW, hostH, bounds) =>
+    ipcRenderer.send('inject-control', { evt, hostW, hostH, bounds }),
 
   // Native low-level hook (viewer: phím đặc biệt; host: khoá input)
   nativeHookAvailable: () => ipcRenderer.invoke('native-hook-available'),

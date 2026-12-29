@@ -1,6 +1,7 @@
 'use strict';
 
 const { toHostPixel } = require('../shared/coords');
+const { toVirtualDesktop } = require('../shared/display-map');
 
 // Bơm chuột/bàn phím vào máy host bằng @nut-tree-fork/nut-js.
 // nut-js được require động trong createInjector để các hàm map thuần (mapButton,
@@ -57,11 +58,15 @@ function createInjector() {
   mouse.config.autoDelayMs = 0;
   keyboard.config.autoDelayMs = 0;
 
-  async function injectControl(evt, hostW, hostH) {
+  async function injectControl(evt, hostW, hostH, bounds) {
     try {
       switch (evt.t) {
         case 'mm': {
-          const { x, y } = toHostPixel(evt.x, evt.y, hostW, hostH);
+          // Có bounds (đa màn hình) -> toạ độ virtual-desktop gồm offset gốc;
+          // không có -> giữ hành vi cũ (màn chính).
+          const { x, y } = bounds
+            ? toVirtualDesktop(evt.x, evt.y, { bounds })
+            : toHostPixel(evt.x, evt.y, hostW, hostH);
           await mouse.setPosition(new Point(x, y));
           break;
         }

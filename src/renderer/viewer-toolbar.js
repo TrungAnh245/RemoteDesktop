@@ -29,6 +29,23 @@
       lockBtn.textContent = lockOn ? '🔓 Mở khoá host' : '🔒 Khoá host';
       lockBtn.style.background = lockOn ? '#b4524f' : '';
     });
+    document.getElementById('qScreen').addEventListener('change', (e) => {
+      if (global.__meta) global.__meta.send({ type: 'select-screen', id: e.target.value });
+    });
+  }
+
+  function setScreens(screens) {
+    if (!screens || screens.length < 2) return; // chỉ hiện khi có nhiều màn hình
+    wire();
+    const sel = document.getElementById('qScreen');
+    sel.innerHTML = '';
+    screens.forEach((s, i) => {
+      const o = document.createElement('option');
+      o.value = s.id;
+      o.textContent = s.name || `Màn hình ${i + 1}`;
+      sel.appendChild(o);
+    });
+    document.getElementById('qScreenWrap').style.display = '';
   }
 
   function show() {
@@ -40,5 +57,5 @@
     if (el) el.style.display = 'none';
   }
 
-  global.ViewerToolbar = { show, hide, sendQuality };
+  global.ViewerToolbar = { show, hide, sendQuality, setScreens };
 })(window);

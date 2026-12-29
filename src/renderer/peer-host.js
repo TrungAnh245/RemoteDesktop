@@ -14,15 +14,15 @@
       return;
     }
 
-    async function captureScreen(fps) {
-      const sourceId = await window.api.captureScreenSource();
-      if (!sourceId) throw new Error('Không lấy được nguồn màn hình.');
+    async function captureScreen(fps, sourceId) {
+      const id = sourceId || (await window.api.captureScreenSource());
+      if (!id) throw new Error('Không lấy được nguồn màn hình.');
       return navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
           mandatory: {
             chromeMediaSource: 'desktop',
-            chromeMediaSourceId: sourceId,
+            chromeMediaSourceId: id,
             maxWidth: 3840,
             maxHeight: 2160,
             maxFrameRate: fps,
@@ -31,24 +31,48 @@
       });
     }
 
+    // Đa màn hình: liệt kê nguồn + bounds; mặc định màn đầu.
+    let screens = [];
+    try { screens = await window.api.listScreens(); } catch (e) { screens = []; }
+    let curId = screens[0] ? screens[0].id : null;
+    let curBounds = screens[0] ? screens[0].bounds : null;
+
     let captureFps = DEFAULT_QUALITY.fps;
     let stream;
     try {
-      stream = await captureScreen(captureFps);
+      stream = await captureScreen(captureFps, curId);
     } catch (e) {
       setStatus(String(e.message || e));
       return;
     }
     let track = stream.getVideoTracks()[0];
     track.contentHint = 'motion';
-    const settings = track.getSettings();
-    const hostW = settings.width || window.screen.width;
-    const hostH = settings.height || window.screen.height;
+    let settings = track.getSettings();
+    let hostW = settings.width || window.screen.width;
+    let hostH = settings.height || window.screen.height;
 
     let pc = null;
     let iceBuf = null;
     let videoSender = null;
     let lockOn = false;
+
+    async function selectScreen(id) {
+      const sc = screens.find((s) => s.id === id);
+      if (!sc) return;
+      try {
+        const ns = await captureScreen(captureFps, id);
+        const nt = ns.getVideoTracks()[0];
+        nt.contentHint = 'motion';
+        if (videoSender) await videoSender.replaceTrack(nt);
+        stream.getTracks().forEach((t) => t.stop());
+        stream = ns; track = nt;
+        settings = nt.getSettings();
+        hostW = settings.width || hostW;
+        hostH = settings.height || hostH;
+        curId = id;
+        curBounds = sc.bounds;
+      } catch (e) { /* giữ màn cũ nếu lỗi */ }
+    }
 
     function setLock(event) {
       lockOn = LockPolicy.nextLock(lockOn, event);
@@ -105,8 +129,11 @@
             global.__meta = MetaChannel.attachMeta(ch);
             global.__meta.on('quality', applyQuality);
             global.__meta.on('lock-input', (m) => setLock({ type: 'meta', on: m.on }));
+            global.__meta.on('select-screen', (m) => selectScreen(m.id));
             ClipboardSync.wireMeta(global.__meta);
             ClipboardSync.start();
+            // Gửi danh sách màn hình để viewer chọn.
+            global.__meta.send({ type: 'screen-list', screens });
             return;
           }
           if (ch.label === 'file') {
@@ -117,7 +144,7 @@
           ch.onmessage = (m) => {
             let evt;
             try { evt = Protocol.decodeControl(m.data); } catch { return; }
-            window.api.injectControl(evt, hostW, hostH);
+            window.api.injectControl(evt, hostW, hostH, curBounds);
           };
         };
 

@@ -94,6 +94,9 @@
           <option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
         </select>
       </label>
+      <label id="qScreenWrap" style="display:none">Màn hình
+        <select id="qScreen"></select>
+      </label>
       <button id="btnLockHost" type="button" title="Khoá bàn phím/chuột tại máy host">🔒 Khoá host</button>
     </div>
     <video id="remoteVideo" autoplay playsinline></video>
@@ -120,6 +123,7 @@
   <script src="../shared/lock-policy.js"></script>
   <script src="../shared/file-chunker.js"></script>
   <script src="../shared/clip-sync.js"></script>
+  <script src="../shared/display-map.js"></script>
   <script src="./meta-channel.js"></script>
   <script src="./file-transfer.js"></script>
   <script src="./clipboard-sync.js"></script>
