@@ -17,6 +17,8 @@
 
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const dc = pc.createDataChannel('control');
+    const metaCh = MetaChannel.attachMeta(pc.createDataChannel('meta', { ordered: true }));
+    global.__meta = metaCh; // các tính năng (quality, clip, chat, screen, lock) dùng chung
     pc.addTransceiver('video', { direction: 'recvonly' });
     const iceBuf = IceQueue.createCandidateBuffer();
 
@@ -67,6 +69,8 @@
     function cleanup() {
       if (detachCapture) detachCapture();
       if (global.__keyHook) { global.__keyHook.stop(); global.__keyHook = null; }
+      global.__meta = null;
+      try { metaCh.channel.close(); } catch {}
       try { dc.close(); } catch {}
       try { pc.close(); } catch {}
       try { signaling.close(); } catch {}

@@ -42,7 +42,7 @@
 
     window.api.onSignalingIn(async (msg) => {
       if (msg.kind === 'offer') {
-        if (pc) { try { pc.close(); } catch {} } // đóng kết nối cũ khi viewer nối lại
+        if (pc) { try { pc.close(); } catch {} global.__meta = null; } // đóng kết nối cũ khi viewer nối lại
         pc = new RTCPeerConnection(RTC_CONFIG);
         iceBuf = IceQueue.createCandidateBuffer();
         stream.getTracks().forEach((t) => pc.addTrack(t, stream));
@@ -56,8 +56,13 @@
           }
         };
         pc.ondatachannel = (ev) => {
-          const dc = ev.channel;
-          dc.onmessage = (m) => {
+          const ch = ev.channel;
+          if (ch.label === 'meta') {
+            global.__meta = MetaChannel.attachMeta(ch);
+            return;
+          }
+          // kênh 'control'
+          ch.onmessage = (m) => {
             let evt;
             try { evt = Protocol.decodeControl(m.data); } catch { return; }
             window.api.injectControl(evt, hostW, hostH);
