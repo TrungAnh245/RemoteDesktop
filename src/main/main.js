@@ -43,9 +43,17 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Khi host chia sẻ chính màn hình của nó, viewer có thể bấm minimize
+      // cửa sổ này. Mặc định Chromium "throttle" renderer khi cửa sổ bị
+      // minimize/che khuất -> IPC chuyển click xuống main bị dồn, xả trễ
+      // hàng chục giây (control "đơ"). Tắt throttle để renderer luôn chạy
+      // full tốc độ, click luôn tới host ngay cả khi cửa sổ đã minimize.
+      backgroundThrottling: false,
     },
   });
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  // Belt-and-suspenders: một số build Electron tôn trọng gọi runtime này hơn.
+  try { mainWindow.webContents.setBackgroundThrottling(false); } catch (_) {}
 
   // getDisplayMedia (chụp không-cursor) cần handler cấp nguồn; không hiện picker.
   // Thêm vào đây không ảnh hưởng getUserMedia legacy đang dùng cho capture thường.
