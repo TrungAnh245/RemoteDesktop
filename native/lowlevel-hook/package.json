@@ -1,0 +1,10 @@
+{
+  "name": "lowlevel-hook",
+  "version": "1.0.0",
+  "description": "Low-level keyboard/mouse hook (Windows) với suppress cho Remote Desktop",
+  "main": "index.js",
+  "gypfile": true,
+  "dependencies": {
+    "node-addon-api": "^8.2.0"
+  }
+}

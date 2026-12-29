@@ -32,6 +32,8 @@ trung gian, không mật khẩu, không cần bấm đồng ý.
   ```
   Thiếu addon, app **vẫn chạy** ở chế độ suy biến: phím đặc biệt chạy best-effort
   (DOM, chỉ khi đang bám) và nút khoá host bị tắt.
+- Python 3.12+ đã bỏ `distutils` — nếu build addon báo `No module named 'distutils'`,
+  cài: `python -m pip install "setuptools<81"`.
 
 ## Cài đặt
 
