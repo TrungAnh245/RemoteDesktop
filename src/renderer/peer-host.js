@@ -135,8 +135,12 @@
 
         pc.onicecandidate = (ev) => {
           if (ev.candidate) {
-            L.log('ice', `host local ${typOf(ev.candidate.candidate)} ${ipOf(ev.candidate.candidate)}`);
-            window.api.hostSignalingOut({ kind: 'candidate', data: ev.candidate });
+            // PHẢI chuyển sang plain object: Electron IPC (structured clone) làm rỗng
+            // RTCIceCandidate (các trường là getter trên prototype) -> viewer nhận candidate
+            // trống -> không ghép ICE được. toJSON() cho plain {candidate,sdpMid,...}.
+            const c = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
+            L.log('ice', `host local ${typOf(c.candidate)} ${ipOf(c.candidate)}`);
+            window.api.hostSignalingOut({ kind: 'candidate', data: c });
           }
         };
         pc.oniceconnectionstatechange = () => {
@@ -187,7 +191,11 @@
         if (global.SdpCodec) answer.sdp = SdpCodec.preferCodec(answer.sdp, CODEC);
         await pc.setLocalDescription(answer);
         L.log('host', 'Gửi answer tới viewer.');
-        window.api.hostSignalingOut({ kind: 'answer', data: pc.localDescription });
+        // Plain object cho answer (cùng lý do IPC structured clone như candidate).
+        const localDesc = pc.localDescription.toJSON
+          ? pc.localDescription.toJSON()
+          : { type: pc.localDescription.type, sdp: pc.localDescription.sdp };
+        window.api.hostSignalingOut({ kind: 'answer', data: localDesc });
         iceBuf.markReady((c) => pc.addIceCandidate(c).catch(() => {}));
         await applyQuality(DEFAULT_QUALITY);
         setStatus('Đã có máy điều khiển kết nối.');
