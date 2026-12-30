@@ -2,6 +2,15 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
+// MessagePort nối THẲNG tới tiến trình bơm riêng (do main bắc cầu). Có nó thì
+// sự kiện điều khiển đi thẳng, không qua main -> main đóng băng (modal loop khi
+// minimize/maximize/kéo tiêu đề) cũng không làm kẹt bơm.
+let injectPort = null;
+ipcRenderer.on('inject-port', (e) => {
+  injectPort = (e.ports && e.ports[0]) || null;
+  if (injectPort) injectPort.start();
+});
+
 contextBridge.exposeInMainWorld('api', {
   getTailscaleIp: () => ipcRenderer.invoke('get-tailscale-ip'),
   getSignalingPort: () => ipcRenderer.invoke('get-signaling-port'),
@@ -15,11 +24,16 @@ contextBridge.exposeInMainWorld('api', {
   onSignalingIn: (cb) => ipcRenderer.on('signaling-in', (_e, msg) => cb(msg)),
   onSignalingError: (cb) => ipcRenderer.on('signaling-error', (_e, m) => cb(m)),
 
-  // Host input injection
-  injectControl: (evt, hostW, hostH, bounds) =>
-    // sentAt: mốc thời gian renderer gửi, để main đo gap IPC (cùng máy -> cùng
-    // đồng hồ -> đo chính xác độ trễ do throttle/nghẽn tiến trình).
-    ipcRenderer.send('inject-control', { evt, hostW, hostH, bounds, sentAt: Date.now() }),
+  // Host input injection. sentAt: mốc renderer gửi, để đo độ trễ (cùng máy -> cùng
+  // đồng hồ). Ưu tiên MessagePort (thẳng tới tiến trình bơm, không qua main);
+  // chưa có port thì rơi về IPC đường main cũ.
+  injectControl: (evt, hostW, hostH, bounds) => {
+    const payload = { evt, hostW, hostH, bounds, sentAt: Date.now() };
+    if (injectPort) {
+      try { injectPort.postMessage(payload); return; } catch (_) { /* rơi về IPC */ }
+    }
+    ipcRenderer.send('inject-control', payload);
+  },
 
   // Native low-level hook (viewer: phím đặc biệt; host: khoá input)
   nativeHookAvailable: () => ipcRenderer.invoke('native-hook-available'),

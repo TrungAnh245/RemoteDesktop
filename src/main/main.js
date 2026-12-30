@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog, utilityProcess, MessageChannelMain } = require('electron');
 const path = require('path');
 
 const { findTailscaleIp } = require('./tailscale');
@@ -20,7 +20,8 @@ app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 
 let mainWindow = null;
 let hostServer = null;
-let injector = null;
+let injector = null;      // fallback: bơm trên main (chỉ dùng nếu tiến trình bơm riêng hỏng)
+let injectChild = null;   // tiến trình bơm riêng (đường chính)
 
 function uiLog(tag, msg, level) {
   try {
@@ -62,6 +63,10 @@ function createWindow() {
     try { mainWindow.on(ev, () => uiLog('win', `cửa sổ host: ${ev}`)); } catch (_) {}
   });
 
+  // Dựng tiến trình bơm riêng + nối MessagePort tới renderer ngay khi renderer sẵn
+  // sàng (preload đã đăng ký nhận 'inject-port'). Chỉ dựng một lần.
+  mainWindow.webContents.on('did-finish-load', setupInjectProcess);
+
   // getDisplayMedia (chụp không-cursor) cần handler cấp nguồn; không hiện picker.
   // Thêm vào đây không ảnh hưởng getUserMedia legacy đang dùng cho capture thường.
   try {
@@ -85,14 +90,8 @@ ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);
 // injection. Renderer calls these to run signaling and to inject control.
 ipcMain.handle('host-start-signaling', async (_evt, ip) => {
   if (hostServer) hostServer.close();
-  if (!injector) {
-    try {
-      injector = createInjector((m) => uiLog('inject', m, 'err'));
-      uiLog('inject', 'injector (nut-js) khởi tạo OK.');
-    } catch (e) {
-      uiLog('inject', `KHÔNG tạo được injector (nut-js lỗi nạp): ${e && e.message}`, 'err');
-    }
-  }
+  // Bơm chạy ở tiến trình riêng (dựng khi renderer load xong). Không tạo injector
+  // trên main ở đây nữa — đường main chỉ là fallback, tạo lười khi cần.
   // QUAN TRỌNG: host chia sẻ chính màn hình của nó, nên viewer có thể vô tình
   // kéo thanh tiêu đề / đổi cỡ cửa sổ Remote Desktop này. Trên Windows việc đó
   // đưa cửa sổ vào VÒNG LẶP MODAL (di chuyển/đổi cỡ) chạy ngay trên luồng main
@@ -127,11 +126,43 @@ ipcMain.on('host-signaling-out', (_evt, msg) => {
   if (hostServer) hostServer.send(msg);
 });
 
-// Host renderer forwards decoded control events here to inject on this machine.
-// Hàng đợi bơm: gộp các mm (di chuột) LIÊN TIẾP thành điểm mới nhất để không
-// ngập, và xử lý TUẦN TỰ (single-flight) để không có hàng trăm promise chồng
-// nhau. Giữ nguyên thứ tự down/move/up nên kéo-thả vẫn đúng. Nếu main có kẹt
-// chốc lát, số mm dồn lại chỉ còn 1 -> sau đó không xả một tràng click cũ.
+// Dựng tiến trình bơm riêng (đường chính) và bắc MessagePort nối THẲNG renderer
+// host <-> tiến trình bơm. Main chỉ bắc cầu một lần; sau đó sự kiện điều khiển
+// không còn đi qua main, nên main có đóng băng (modal loop khi minimize/maximize/
+// kéo tiêu đề) thì bơm vẫn chạy. Chỉ dựng một lần.
+function setupInjectProcess() {
+  if (injectChild) return;
+  try {
+    injectChild = utilityProcess.fork(path.join(__dirname, 'inject-process.js'));
+    injectChild.on('message', (m) => {
+      if (m && m.type === 'log') uiLog(m.tag, m.msg, m.level);
+    });
+    injectChild.on('exit', (code) => {
+      uiLog('inject', `tiến trình bơm riêng thoát (code=${code}) — sẽ dùng đường main cũ nếu cần.`, 'err');
+      injectChild = null;
+    });
+    injectChild.on('spawn', () => {
+      try {
+        const { port1, port2 } = new MessageChannelMain();
+        injectChild.postMessage({ type: 'inject-port' }, [port1]);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.postMessage('inject-port', null, [port2]);
+        }
+        uiLog('inject', 'đã dựng tiến trình bơm riêng + nối MessagePort tới renderer (bơm không qua main).');
+      } catch (e) {
+        uiLog('inject', `nối MessagePort lỗi: ${e && e.message}`, 'err');
+      }
+    });
+  } catch (e) {
+    injectChild = null;
+    uiLog('inject', `KHÔNG dựng được tiến trình bơm riêng: ${e && e.message} — dùng đường main cũ.`, 'err');
+  }
+}
+
+// Fallback: host renderer forward sự kiện điều khiển qua IPC để bơm trên MAIN.
+// Chỉ dùng khi MessagePort tới tiến trình bơm riêng chưa sẵn/hỏng (renderer tự
+// chọn: có port thì đi thẳng, không thì mới gọi đường này). Hàng đợi: gộp mm liên
+// tiếp, xử lý tuần tự (single-flight).
 let injectSeq = 0;
 const injectQueue = [];
 let injectDraining = false;
@@ -155,7 +186,16 @@ async function drainInject() {
 }
 
 ipcMain.on('inject-control', (_evt, { evt, hostW, hostH, bounds, sentAt }) => {
-  if (!injector) { uiLog('inject', 'injector CHƯA sẵn sàng — bỏ sự kiện', 'err'); return; }
+  if (!injector) {
+    // Tạo lười: chỉ xảy ra khi renderer rơi về đường main (port chưa sẵn).
+    try {
+      injector = createInjector((m) => uiLog('inject', m, 'err'));
+      uiLog('inject', 'injector main (fallback) khởi tạo OK.');
+    } catch (e) {
+      uiLog('inject', `injector fallback lỗi nạp: ${e && e.message}`, 'err');
+      return;
+    }
+  }
   injectSeq++;
   const item = { evt, hostW, hostH, bounds, sentAt, seq: injectSeq };
   // Gộp mm liên tiếp: nếu cuối hàng đã là mm thì thay bằng điểm mới nhất.
