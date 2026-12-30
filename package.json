@@ -7,15 +7,16 @@
     "start": "electron .",
     "test": "node --test --test-timeout=20000 test/*.test.js",
     "build:native": "node-gyp rebuild -C native/lowlevel-hook",
-    "rebuild": "electron-rebuild -m native/lowlevel-hook",
-    "postinstall": "electron-rebuild -m native/lowlevel-hook || echo \"native hook chưa build (thiếu build tools?) — app vẫn chạy ở chế độ suy biến\"",
+    "build:inject": "electron-rebuild -m native/system-inject",
+    "rebuild": "electron-rebuild -m native/lowlevel-hook && electron-rebuild -m native/system-inject",
+    "postinstall": "electron-rebuild -m native/lowlevel-hook && electron-rebuild -m native/system-inject || echo \"native chưa build (thiếu build tools?) — app vẫn chạy ở chế độ suy biến\"",
     "dist": "electron-builder --win"
   },
   "build": {
     "appId": "net.vcslab.remotedesktop",
     "productName": "Remote Desktop",
-    "files": ["src/**/*", "package.json", "native/lowlevel-hook/index.js", "native/lowlevel-hook/build/Release/*.node"],
-    "asarUnpack": ["native/lowlevel-hook/build/Release/*.node"],
+    "files": ["src/**/*", "package.json", "native/lowlevel-hook/index.js", "native/lowlevel-hook/build/Release/*.node", "native/system-inject/index.js", "native/system-inject/build/Release/*.node", "native/system-inject/build/Release/inject-agent.exe"],
+    "asarUnpack": ["native/lowlevel-hook/build/Release/*.node", "native/system-inject/build/Release/inject-agent.exe"],
     "win": {
       "target": ["nsis", "portable"]
     }
