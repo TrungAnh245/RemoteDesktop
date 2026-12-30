@@ -126,6 +126,38 @@ ipcMain.on('host-signaling-out', (_evt, msg) => {
   if (hostServer) hostServer.send(msg);
 });
 
+// --- Quyền Admin (UIPI) ---
+// Bơm input vào cửa sổ quyền CAO (VMware, Task Manager, hộp thoại UAC) đòi tiến
+// trình gửi phải elevated. Nếu host chạy quyền thường -> chuột/phím vào các app đó
+// bị Windows chặn im lặng (app thường thì vẫn điều khiển được). Phát hiện bằng
+// `net session` (chỉ chạy được khi là Admin) rồi cho relaunch elevated một chạm.
+let elevatedCache = null;
+function checkElevated() {
+  if (elevatedCache !== null) return Promise.resolve(elevatedCache);
+  return new Promise((resolve) => {
+    try {
+      require('child_process').execFile('net', ['session'], { windowsHide: true }, (err) => {
+        elevatedCache = !err;
+        resolve(elevatedCache);
+      });
+    } catch (_) { elevatedCache = false; resolve(false); }
+  });
+}
+ipcMain.handle('is-elevated', () => checkElevated());
+ipcMain.on('relaunch-as-admin', () => {
+  try {
+    const exe = process.execPath; // Remote Desktop.exe
+    require('child_process').spawn(
+      'powershell.exe',
+      ['-NoProfile', '-Command', `Start-Process -FilePath '${exe.replace(/'/g, "''")}' -Verb RunAs`],
+      { detached: true, stdio: 'ignore', windowsHide: true }
+    ).unref();
+    setTimeout(() => app.quit(), 800); // nhường cổng 47800 cho bản elevated
+  } catch (e) {
+    uiLog('host', `Không khởi động lại bằng Admin được: ${e && e.message}`, 'err');
+  }
+});
+
 // Dựng tiến trình bơm riêng (đường chính) và bắc MessagePort nối THẲNG renderer
 // host <-> tiến trình bơm. Main chỉ bắc cầu một lần; sau đó sự kiện điều khiển
 // không còn đi qua main, nên main có đóng băng (modal loop khi minimize/maximize/

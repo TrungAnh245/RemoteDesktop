@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('api', {
   listScreens: () => ipcRenderer.invoke('list-screens'),
   setCaptureSource: (id) => ipcRenderer.invoke('set-capture-source', id),
 
+  // Quyền Admin (UIPI) — host cần Admin để điều khiển app quyền cao (VMware…)
+  isElevated: () => ipcRenderer.invoke('is-elevated'),
+  relaunchAsAdmin: () => ipcRenderer.send('relaunch-as-admin'),
+
   // Host signaling bridge
   hostStartSignaling: (ip) => ipcRenderer.invoke('host-start-signaling', ip),
   hostSignalingOut: (msg) => ipcRenderer.send('host-signaling-out', msg),

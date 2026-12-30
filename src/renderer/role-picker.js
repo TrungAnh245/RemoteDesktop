@@ -30,6 +30,19 @@
     if (!ip) { setStatus('Lỗi: không tìm thấy địa chỉ Tailscale. Hãy bật Tailscale.'); return; }
     showHostActive(`Chờ máy điều khiển kết nối tới ${ip}…`);
     startHostPeer({ setStatus: (t) => { setStatus(t); showHostActive(t); }, showPicker, ip });
+    // Cảnh báo nếu chưa chạy quyền Admin (UIPI: không điều khiển được VMware…).
+    if (window.api.isElevated) {
+      window.api.isElevated().then((elev) => {
+        const warn = document.getElementById('adminWarn');
+        if (warn) warn.style.display = elev ? 'none' : 'block';
+      }).catch(() => {});
+    }
+  });
+
+  const relaunchBtn = document.getElementById('btnRelaunchAdmin');
+  if (relaunchBtn) relaunchBtn.addEventListener('click', () => {
+    setStatus('Đang xin quyền Admin… chấp nhận hộp thoại UAC.');
+    window.api.relaunchAsAdmin();
   });
 
   document.getElementById('btnStopHost').addEventListener('click', () => {
