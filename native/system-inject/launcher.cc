@@ -63,16 +63,20 @@ std::string LaunchAgent(const std::wstring& agentPath, const std::wstring& pipeN
   DWORD pid = FindWinlogonPidInSession(session);
   if (pid == 0) return "không tìm thấy winlogon.exe trong phiên tương tác";
 
-  HANDLE hProc = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid);
+  HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!hProc) hProc = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid);
   if (!hProc) return "OpenProcess(winlogon) lỗi " + std::to_string(GetLastError());
 
+  // Chỉ xin TOKEN_DUPLICATE: DACL token của winlogon KHÔNG cấp đủ nếu xin cả chùm
+  // (TOKEN_ASSIGN_PRIMARY/ADJUST…) -> OpenProcessToken trả ACCESS_DENIED (lỗi 5) do
+  // all-or-nothing. TOKEN_DUPLICATE là quyền tối thiểu admin+SeDebug thường có.
   HANDLE hTok = nullptr;
-  BOOL ok = OpenProcessToken(hProc,
-    TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID,
-    &hTok);
+  BOOL ok = OpenProcessToken(hProc, TOKEN_DUPLICATE, &hTok);
   CloseHandle(hProc);
   if (!ok) return "OpenProcessToken(winlogon) lỗi " + std::to_string(GetLastError());
 
+  // Token mới xin MAXIMUM_ALLOWED: hệ thống cấp những quyền mà bên gọi đủ điều kiện,
+  // thay vì fail khi một quyền cụ thể không cấp được.
   HANDLE hDup = nullptr;
   ok = DuplicateTokenEx(hTok, MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, &hDup);
   CloseHandle(hTok);
