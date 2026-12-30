@@ -6,3 +6,4 @@ dist/
 node_modules/
 spike/result.json
 native/lowlevel-hook/build/
+native/system-inject/build/
