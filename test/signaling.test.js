@@ -94,6 +94,41 @@ test('viewer đóng đột ngột (TCP reset) không làm sập host; host vẫn
   server.close();
 });
 
+test('answer đi tới ws đang đàm phán (đã gửi offer), không phải ws kết nối sau rồi im lặng', async () => {
+  const seen = [];
+  const server = startSignalingServer(HOST, 0, { onMessage: (m) => seen.push(m) });
+  const port = await server.ready;
+
+  // Viewer A kết nối và GỬI offer (đang đàm phán thật).
+  const a = new WebSocket(`ws://${HOST}:${port}`);
+  await once(a, 'open');
+  a.on('error', () => {});
+  const aMsgs = [];
+  a.on('message', (d) => aMsgs.push(d.toString()));
+  a.send(JSON.stringify({ kind: 'offer', data: 'OFFER_A' }));
+  await waitFor(() => seen.some((m) => m.kind === 'offer' && m.data === 'OFFER_A'));
+
+  // Một ws B kết nối SAU nhưng KHÔNG gửi gì (giống lần bấm Kết nối thừa / ws cũ
+  // chiếm chỗ). Trước fix: B thành 'client' -> answer đi nhầm sang B.
+  const b = new WebSocket(`ws://${HOST}:${port}`);
+  await once(b, 'open');
+  b.on('error', () => {});
+  const bMsgs = [];
+  b.on('message', (d) => bMsgs.push(d.toString()));
+  await delay(60);
+
+  // Host trả answer: phải tới A (ws đã gửi offer), không phải B (im lặng).
+  server.send({ kind: 'answer', data: 'ANSWER' });
+  await waitFor(() => aMsgs.some((m) => m.includes('ANSWER')));
+
+  assert.ok(aMsgs.some((m) => m.includes('ANSWER')), 'A (ws đã gửi offer) phải nhận answer');
+  assert.ok(!bMsgs.some((m) => m.includes('ANSWER')), 'B (ws im lặng) KHÔNG được nhận answer');
+
+  a.close();
+  b.close();
+  server.close();
+});
+
 function once(emitter, event) {
   return new Promise((resolve) => emitter.once(event, resolve));
 }

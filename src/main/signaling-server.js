@@ -26,8 +26,16 @@ function startSignalingServer(ip, port, { onMessage, onError } = {}) {
   ready.catch(() => {});
 
   wss.on('connection', (ws) => {
-    client = ws;
+    // KHÔNG gán client ở đây: nếu một ws nối sau rồi im lặng, nó sẽ chiếm kênh trả
+    // lời và answer đi nhầm socket. client chỉ gán theo ws vừa gửi message (bên dưới),
+    // vì reply (answer/candidate) luôn đến SAU khi nhận offer/candidate.
     ws.on('message', (raw) => {
+      // QUAN TRỌNG: định tuyến reply (answer/candidate) về ws ĐANG ĐÀM PHÁN — tức
+      // ws vừa gửi message — chứ không phải ws kết nối sau cùng. Viewer có thể bấm
+      // Kết nối nhiều lần / còn ws cũ; nếu một ws nối sau rồi im lặng mà chiếm
+      // 'client' thì answer đi nhầm socket, viewer thật kẹt ở 'checking' (không bao
+      // giờ nhận answer). Gán client theo ws gửi offer/candidate để luôn trả đúng chỗ.
+      client = ws;
       let msg;
       try {
         msg = JSON.parse(raw.toString());

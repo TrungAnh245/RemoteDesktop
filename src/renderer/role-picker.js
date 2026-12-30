@@ -40,10 +40,19 @@
     if (window.Chat) window.Chat.toggleOpen();
   });
 
-  document.getElementById('btnViewer').addEventListener('click', () => {
+  let viewerConnecting = false;
+  document.getElementById('btnViewer').addEventListener('click', async () => {
     const ip = document.getElementById('hostIp').value.trim();
     if (!ip) { setStatus('Hãy nhập địa chỉ Tailscale của máy cần điều khiển.'); return; }
+    if (viewerConnecting) return; // chặn bấm chồng -> tránh dồn nhiều ws/pc
+    viewerConnecting = true;
+    // Dọn kết nối cũ (nếu còn) để chỉ có DUY NHẤT một ws/pc đang đàm phán.
+    if (window.__viewerDisconnect) { try { window.__viewerDisconnect(); } catch (_) {} }
     setStatus(`Đang kết nối tới ${ip}…`);
-    startViewerPeer({ setStatus, showStage, showPicker, hostIp: ip });
+    try {
+      await startViewerPeer({ setStatus, showStage, showPicker, hostIp: ip });
+    } finally {
+      viewerConnecting = false;
+    }
   });
 })();
