@@ -48,16 +48,21 @@
       opacity: 1; transform: translateY(-100%); transition: transform 0.18s ease;
     }
     #viewerToolbar.revealed { transform: translateY(0); }
-    /* Tay nắm nhỏ, chỉ hiện khi rê chuột lên vùng trên — không che màn hình lúc thường */
+    /* Nút expand nhỏ: bấm mới mở thanh. Lúc thường chỉ nút này, không che màn hình host. */
     #toolbarHandle {
       position: absolute; top: 0; left: 50%; transform: translateX(-50%);
       z-index: 29; display: none; align-items: center; gap: 6px;
-      padding: 1px 16px 3px; font-size: 11px; line-height: 1.4; color: #cdd2d8;
-      background: rgba(20,22,27,0.7); border: 1px solid #2c313b; border-top: none;
-      border-radius: 0 0 8px 8px; cursor: pointer; opacity: 0; transition: opacity 0.18s;
+      padding: 2px 14px 4px; font-size: 11px; line-height: 1.4; color: #cdd2d8;
+      background: rgba(20,22,27,0.82); border: 1px solid #2c313b; border-top: none;
+      border-radius: 0 0 8px 8px; cursor: pointer; opacity: 0.8; transition: opacity 0.15s;
       user-select: none;
     }
-    #toolbarHandle.vis { opacity: 0.9; }
+    #toolbarHandle:hover { opacity: 1; }
+    #viewerToolbar .vb-collapse {
+      background: #272c36; border: 1px solid #343b47; border-radius: 6px;
+      padding: 6px 10px; color: #cdd2d8; font-size: 13px; cursor: pointer;
+    }
+    #viewerToolbar .vb-collapse:hover { background: #313844; }
     #viewerToolbar .vb-group { position: relative; }
     #viewerToolbar .vb-btn {
       background: #272c36; border: 1px solid #343b47; border-radius: 6px;
@@ -154,6 +159,7 @@
 
   <div id="stage">
     <div id="viewerToolbar">
+      <button class="vb-collapse" id="vbCollapse" type="button" title="Thu gọn thanh công cụ">▴ Thu gọn</button>
       <div class="vb-group">
         <button class="vb-btn" id="vbScreenBtn" type="button">🖥 Màn hình ▾</button>
         <div class="vb-menu" id="vbScreenMenu">
@@ -194,7 +200,7 @@
       <span class="vb-spacer"></span>
       <button class="vb-btn vb-close" id="btnDisconnect" type="button" title="Ngắt kết nối, về màn chọn vai">✖ Đóng</button>
     </div>
-    <div id="toolbarHandle" title="Mở thanh công cụ">▾ Công cụ</div>
+    <div id="toolbarHandle" title="Mở thanh công cụ">☰ Công cụ</div>
     <video id="remoteVideo" autoplay playsinline></video>
   </div>
 

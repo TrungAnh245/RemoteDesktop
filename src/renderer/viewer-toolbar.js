@@ -94,43 +94,29 @@
       if (global.__viewerDisconnect) global.__viewerDisconnect();
     });
 
-    wireAutoHide();
+    wireToggle();
   }
 
-  // Thanh tự ẩn kiểu UltraViewer: thường ẩn khỏi mép trên (không che màn hình host),
-  // rê chuột lên dải trên cùng hoặc tay nắm thì trượt xuống; đang mở menu thì giữ.
-  function wireAutoHide() {
-    const stage = document.getElementById('stage');
+  // Thanh mở/đóng bằng nút: lúc thường chỉ có nút "☰ Công cụ" (không che màn hình host);
+  // bấm mới mở thanh, bấm "▴ Thu gọn" thì đóng lại.
+  function wireToggle() {
     const bar = document.getElementById('viewerToolbar');
     const handle = document.getElementById('toolbarHandle');
-    if (!stage || !bar) return;
-    let hideTimer = null;
-    const menuOpen = () => !!document.querySelector('#viewerToolbar .vb-menu.open');
-    const reveal = () => {
-      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+    const collapseBtn = document.getElementById('vbCollapse');
+    if (!bar) return;
+    const closeMenus = () =>
+      document.querySelectorAll('#viewerToolbar .vb-menu').forEach((m) => m.classList.remove('open'));
+    const expand = () => {
       bar.classList.add('revealed');
-      if (handle) handle.classList.remove('vis');
+      if (handle) handle.style.display = 'none';
     };
-    const scheduleHide = () => {
-      if (hideTimer) clearTimeout(hideTimer);
-      hideTimer = setTimeout(() => {
-        if (menuOpen() || bar.matches(':hover')) return;
-        bar.classList.remove('revealed');
-      }, 500);
+    const collapse = () => {
+      closeMenus();
+      bar.classList.remove('revealed');
+      if (handle) handle.style.display = 'flex';
     };
-    stage.addEventListener('mousemove', (e) => {
-      const top = e.clientY - stage.getBoundingClientRect().top;
-      if (top <= 6) reveal();                 // sát mép trên -> hiện thanh
-      else if (handle && top <= 44) handle.classList.add('vis'); // gần trên -> gợi ý tay nắm
-      else if (handle && !bar.classList.contains('revealed')) handle.classList.remove('vis');
-    });
-    stage.addEventListener('mouseleave', () => { if (handle) handle.classList.remove('vis'); scheduleHide(); });
-    bar.addEventListener('mouseenter', reveal);
-    bar.addEventListener('mouseleave', scheduleHide);
-    if (handle) {
-      handle.addEventListener('mouseenter', reveal);
-      handle.addEventListener('click', reveal);
-    }
+    if (handle) handle.addEventListener('click', expand);
+    if (collapseBtn) collapseBtn.addEventListener('click', (e) => { e.stopPropagation(); collapse(); });
   }
 
   function setScreens(screens) {
@@ -151,8 +137,7 @@
     wire();
     const bar = document.getElementById('viewerToolbar');
     bar.style.display = 'flex';
-    bar.classList.add('revealed'); // hiện sẵn lúc vừa kết nối để người dùng thấy, rồi tự ẩn
-    setTimeout(() => { if (!bar.matches(':hover')) bar.classList.remove('revealed'); }, 2500);
+    bar.classList.remove('revealed'); // bắt đầu thu gọn: chỉ nút ☰, không che màn hình host
     const handle = document.getElementById('toolbarHandle');
     if (handle) handle.style.display = 'flex';
   }
@@ -160,7 +145,7 @@
     const bar = document.getElementById('viewerToolbar');
     if (bar) { bar.style.display = 'none'; bar.classList.remove('revealed'); }
     const handle = document.getElementById('toolbarHandle');
-    if (handle) { handle.style.display = 'none'; handle.classList.remove('vis'); }
+    if (handle) handle.style.display = 'none';
   }
 
   global.ViewerToolbar = { show, hide, sendQuality, setScreens };
