@@ -94,6 +94,12 @@
       if (global.__viewerDisconnect) global.__viewerDisconnect();
     });
 
+    const logsBtn = document.getElementById('vbLogsBtn');
+    if (logsBtn) logsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (global.Logger) global.Logger.toggle();
+    });
+
     wireToggle();
   }
 
@@ -140,12 +146,17 @@
     bar.classList.remove('revealed'); // bắt đầu thu gọn: chỉ nút ☰, không che màn hình host
     const handle = document.getElementById('toolbarHandle');
     if (handle) handle.style.display = 'flex';
+    // Logs đã có trong thanh công cụ -> ẩn nút Logs nổi trên viewer (host vẫn giữ).
+    const floatLogs = document.getElementById('btnLogs');
+    if (floatLogs) floatLogs.style.display = 'none';
   }
   function hide() {
     const bar = document.getElementById('viewerToolbar');
     if (bar) { bar.style.display = 'none'; bar.classList.remove('revealed'); }
     const handle = document.getElementById('toolbarHandle');
     if (handle) handle.style.display = 'none';
+    const floatLogs = document.getElementById('btnLogs');
+    if (floatLogs) floatLogs.style.display = '';
   }
 
   global.ViewerToolbar = { show, hide, sendQuality, setScreens };

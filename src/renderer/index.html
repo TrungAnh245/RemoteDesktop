@@ -33,7 +33,7 @@
     }
     #status { padding: 10px 16px; font-size: 13px; color: #9aa0a6; border-top: 1px solid #2c313b; }
     #myip { font-size: 12px; color: #9aa0a6; }
-    #stage { flex: 1; display: none; background: black; position: relative; }
+    #stage { flex: 1; display: none; background: black; position: relative; overflow: hidden; }
     #remoteVideo { width: 100%; height: 100%; object-fit: contain; background: black; }
     /* View mode: shrink (mặc định, vừa cửa sổ giữ tỉ lệ) / stretch (lấp đầy) / original (1:1, cuộn) */
     #stage.vm-stretch #remoteVideo { object-fit: fill; }
@@ -51,10 +51,10 @@
     /* Nút expand nhỏ: bấm mới mở thanh. Lúc thường chỉ nút này, không che màn hình host. */
     #toolbarHandle {
       position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-      z-index: 29; display: none; align-items: center; gap: 6px;
-      padding: 2px 14px 4px; font-size: 11px; line-height: 1.4; color: #cdd2d8;
-      background: rgba(20,22,27,0.82); border: 1px solid #2c313b; border-top: none;
-      border-radius: 0 0 8px 8px; cursor: pointer; opacity: 0.8; transition: opacity 0.15s;
+      z-index: 29; display: none; align-items: center; justify-content: center;
+      padding: 1px 8px 2px; font-size: 11px; line-height: 1.3; color: #cdd2d8;
+      background: rgba(20,22,27,0.78); border: 1px solid #2c313b; border-top: none;
+      border-radius: 0 0 6px 6px; cursor: pointer; opacity: 0.7; transition: opacity 0.15s;
       user-select: none;
     }
     #toolbarHandle:hover { opacity: 1; }
@@ -197,10 +197,11 @@
         </div>
       </div>
       <button class="vb-btn" id="vbChatBtn" type="button">💬 Chat</button>
+      <button class="vb-btn" id="vbLogsBtn" type="button" title="Xem log real-time (trace kết nối)">🧾 Logs</button>
       <span class="vb-spacer"></span>
       <button class="vb-btn vb-close" id="btnDisconnect" type="button" title="Ngắt kết nối, về màn chọn vai">✖ Đóng</button>
     </div>
-    <div id="toolbarHandle" title="Mở thanh công cụ">☰ Công cụ</div>
+    <div id="toolbarHandle" title="Mở thanh công cụ">☰</div>
     <video id="remoteVideo" autoplay playsinline></video>
   </div>
 
