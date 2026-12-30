@@ -36,6 +36,12 @@ function startSignalingServer(ip, port, { onMessage, onError } = {}) {
       }
       if (onMessage) onMessage(msg);
     });
+    // BẮT BUỘC: ws là EventEmitter; khi viewer đóng đột ngột (nút X / kill tiến
+    // trình, TCP reset) hoặc gửi frame hỏng, socket phía host phát 'error'. Không
+    // nghe -> EventEmitter ném -> SẬP main host -> hết chia sẻ -> không kết nối lại
+    // được. Nuốt im lặng (lỗi ngắt kết nối là bình thường, không phải lỗi bind để
+    // báo user); 'close' sẽ dọn dẹp client sau đó.
+    ws.on('error', () => { /* ngắt kết nối bình thường — bỏ qua */ });
     ws.on('close', () => {
       if (client === ws) client = null;
     });

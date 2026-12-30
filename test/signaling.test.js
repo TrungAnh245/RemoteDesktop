@@ -62,6 +62,45 @@ test('bind trùng cổng -> ready reject và onError được gọi, không ném
   s2.close();
 });
 
+test('viewer đóng đột ngột (TCP reset) không làm sập host; host vẫn nhận kết nối mới', async () => {
+  const seen = [];
+  const server = startSignalingServer(HOST, 0, { onMessage: (m) => seen.push(m) });
+  const port = await server.ready;
+
+  // Viewer 1 kết nối rồi reset đột ngột (RST) — giống đóng bằng nút X / kill tiến
+  // trình. Trên socket phía host sẽ phát 'error' (ECONNRESET); nếu không có handler
+  // thì EventEmitter ném -> sập main host.
+  const w1 = new WebSocket(`ws://${HOST}:${port}`);
+  await once(w1, 'open');
+  w1.on('error', () => {});
+  // Gửi một frame WebSocket KHÔNG hợp lệ (opcode dành riêng 0x3) thẳng lên socket.
+  // ws server sẽ phát sự kiện 'error' trên socket phía host; nếu không có handler
+  // thì EventEmitter ném -> sập tiến trình main của host (đúng triệu chứng: đóng
+  // viewer đột ngột rồi không kết nối lại được).
+  w1._socket.write(Buffer.from([0x83, 0x00]));
+
+  await delay(150); // để host xử lý sự kiện error
+
+  // Host phải còn sống: viewer 2 kết nối và gửi offer tới nơi.
+  const w2 = new WebSocket(`ws://${HOST}:${port}`);
+  await once(w2, 'open');
+  w2.on('error', () => {});
+  w2.send(JSON.stringify({ kind: 'offer', data: 'SDP2' }));
+  await waitFor(() => seen.some((m) => m.kind === 'offer' && m.data === 'SDP2'));
+
+  assert.ok(seen.some((m) => m.kind === 'offer' && m.data === 'SDP2'), 'host nhận offer của viewer mới sau reset');
+
+  w2.close();
+  server.close();
+});
+
+function once(emitter, event) {
+  return new Promise((resolve) => emitter.once(event, resolve));
+}
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function waitFor(cond, timeoutMs = 2000) {
   return new Promise((resolve, reject) => {
     const t0 = Date.now();
