@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 
-const { vkToCode } = require('../src/shared/vk-map');
+const { vkToCode, codeToVk, isExtendedCode } = require('../src/shared/vk-map');
 
 test('maps letters and digits to KeyboardEvent.code', () => {
   assert.strictEqual(vkToCode(0x41), 'KeyA');
@@ -35,4 +35,44 @@ test('maps function keys', () => {
 
 test('returns null for unknown vk codes', () => {
   assert.strictEqual(vkToCode(0x07), null);
+});
+
+test('codeToVk inverts letters, digits, modifiers, function keys', () => {
+  assert.strictEqual(codeToVk('KeyA'), 0x41);
+  assert.strictEqual(codeToVk('KeyZ'), 0x5a);
+  assert.strictEqual(codeToVk('Digit0'), 0x30);
+  assert.strictEqual(codeToVk('ControlLeft'), 0xa2);
+  assert.strictEqual(codeToVk('AltRight'), 0xa5);
+  assert.strictEqual(codeToVk('MetaLeft'), 0x5b);
+  assert.strictEqual(codeToVk('F1'), 0x70);
+  assert.strictEqual(codeToVk('F12'), 0x7b);
+  assert.strictEqual(codeToVk('Enter'), 0x0d);
+  assert.strictEqual(codeToVk('ArrowLeft'), 0x25);
+});
+
+test('codeToVk round-trips every vkToCode mapping', () => {
+  for (let vk = 0; vk <= 0xff; vk++) {
+    const code = vkToCode(vk);
+    if (code) assert.strictEqual(codeToVk(code), vk, `vk 0x${vk.toString(16)} -> ${code} -> back`);
+  }
+});
+
+test('codeToVk returns null for unknown code', () => {
+  assert.strictEqual(codeToVk('NoSuchKey'), null);
+});
+
+test('isExtendedCode flags the Windows extended keys', () => {
+  // Phím mở rộng: Ctrl/Alt phải, các phím điều hướng, numpad enter/divide.
+  assert.strictEqual(isExtendedCode('ControlRight'), true);
+  assert.strictEqual(isExtendedCode('AltRight'), true);
+  assert.strictEqual(isExtendedCode('ArrowUp'), true);
+  assert.strictEqual(isExtendedCode('Insert'), true);
+  assert.strictEqual(isExtendedCode('Delete'), true);
+  assert.strictEqual(isExtendedCode('Home'), true);
+  assert.strictEqual(isExtendedCode('NumpadEnter'), true);
+  assert.strictEqual(isExtendedCode('NumpadDivide'), true);
+  // Không mở rộng.
+  assert.strictEqual(isExtendedCode('KeyA'), false);
+  assert.strictEqual(isExtendedCode('Enter'), false);
+  assert.strictEqual(isExtendedCode('ControlLeft'), false);
 });

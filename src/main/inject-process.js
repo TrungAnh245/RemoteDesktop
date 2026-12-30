@@ -1,16 +1,27 @@
 'use strict';
 
-// Tiến trình RIÊNG chỉ để bơm chuột/phím (nut-js), tách khỏi luồng main.
+// Tiến trình RIÊNG chỉ để bơm chuột/phím, tách khỏi luồng main.
 //
-// Vì sao: host chia sẻ chính màn hình của nó, nên viewer có thể bấm các nút
+// Vì sao tách: host chia sẻ chính màn hình của nó, nên viewer có thể bấm các nút
 // minimize/maximize/close hoặc kéo tiêu đề cửa sổ Remote Desktop. Trên Windows
 // những thao tác đó đưa cửa sổ vào VÒNG LẶP MODAL chạy ngay trên luồng main của
-// Electron -> đóng băng main vài giây. Nếu bơm chạy trên main, nó kẹt theo
-// (log: gapIPC lên tới 4500ms). Ở đây bơm chạy trong tiến trình riêng và renderer
-// nói THẲNG tới nó qua MessagePort (không đi qua main), nên main có đóng băng thì
-// bơm vẫn chạy bình thường.
+// Electron -> đóng băng main vài giây. Nếu bơm chạy trên main, nó kẹt theo. Ở đây
+// bơm chạy trong tiến trình riêng và renderer nói THẲNG tới nó qua MessagePort
+// (không đi qua main), nên main có đóng băng thì bơm vẫn chạy bình thường.
+//
+// HAI đường bơm:
+//  1. Agent SYSTEM (ưu tiên khi dựng được): launchAgent mượn token winlogon để chạy
+//     inject-agent.exe ở mức SYSTEM-trong-phiên; gửi gói nhị phân qua named pipe.
+//     Chỉ cách này mới điều khiển được cửa sổ bảo vệ cao (VMware Workstation, UAC).
+//  2. nut-js (dự phòng): bơm ngay trong tiến trình này. Dùng khi host không elevated
+//     hoặc không dựng được agent. Không chạm được VMware/UAC.
 
+const net = require('net');
+const crypto = require('crypto');
 const { createInjector } = require('./input-injector');
+const { encodePacket } = require('../shared/inject-packet');
+const { toHostPixel } = require('../shared/coords');
+const { toVirtualDesktop } = require('../shared/display-map');
 
 function log(tag, msg, level) {
   try {
@@ -26,9 +37,52 @@ try {
   log('inject', `KHÔNG tạo được injector (nut-js lỗi nạp): ${e && e.message}`, 'err');
 }
 
-// Hàng đợi: gộp các mm (di chuột) LIÊN TIẾP thành điểm mới nhất để không ngập,
-// và xử lý TUẦN TỰ (single-flight). Giữ nguyên thứ tự down/move/up nên kéo-thả
-// vẫn đúng.
+// --- Agent SYSTEM qua named pipe ---
+let agentSocket = null;     // kết nối pipe tới agent khi đã sẵn sàng
+let agentServer = null;
+let agentTried = false;
+
+function setupAgent() {
+  if (agentTried) return;
+  agentTried = true;
+  let si;
+  try {
+    si = require('../../native/system-inject');
+  } catch (e) {
+    log('inject', `system-inject không nạp được (${e && e.message}) — dùng nut-js.`, 'err');
+    return;
+  }
+  if (!si.available) {
+    log('inject', 'addon system-inject không có — dùng nut-js.', 'err');
+    return;
+  }
+  const pipeName = `\\\\.\\pipe\\remotedesktop-inject-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  agentServer = net.createServer((sock) => {
+    agentSocket = sock;
+    log('inject', 'agent SYSTEM đã kết nối pipe — bơm mức SYSTEM (điều khiển được cả VMware/UAC).');
+    sock.on('error', () => {});
+    sock.on('close', () => {
+      if (agentSocket === sock) agentSocket = null;
+      log('inject', 'agent SYSTEM ngắt pipe — quay về nut-js.', 'err');
+    });
+  });
+  agentServer.on('error', (e) => log('inject', `pipe server lỗi: ${e && e.message}`, 'err'));
+  agentServer.listen(pipeName, () => {
+    log('inject', `mở pipe server ${pipeName}, đang khởi chạy agent SYSTEM…`);
+    const r = si.launchAgent(pipeName);
+    if (r && r.ok) log('inject', `agent SYSTEM đã chạy (pid=${r.pid}), chờ kết nối pipe…`);
+    else log('inject', `không khởi chạy được agent SYSTEM: ${r && r.error} — dùng nut-js.`, 'err');
+  });
+}
+
+// Tính pixel virtual-desktop cho sự kiện di chuột.
+function movePixel(evt, hostW, hostH, bounds) {
+  return bounds
+    ? toVirtualDesktop(evt.x, evt.y, { bounds })
+    : toHostPixel(evt.x, evt.y, hostW, hostH);
+}
+
+// --- Hàng đợi: gộp mm liên tiếp, xử lý tuần tự (single-flight) ---
 let seq = 0;
 const queue = [];
 let draining = false;
@@ -41,8 +95,20 @@ async function drain() {
       const { evt, hostW, hostH, bounds, sentAt, seq: s } = item;
       if (evt && evt.t && evt.t !== 'mm') {
         const gap = sentAt ? Date.now() - sentAt : -1;
-        log('inject', `#${s} thực thi ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (gapPort=${gap}ms q=${queue.length})`);
+        const via = agentSocket ? 'SYSTEM' : 'nut-js';
+        log('inject', `#${s} thực thi ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} via=${via} (gapPort=${gap}ms q=${queue.length})`);
         if (gap > 300) log('inject', `#${s} ⚠ trễ ${gap}ms — kênh/port nghẽn?`, 'err');
+      }
+      // Ưu tiên agent SYSTEM nếu đang kết nối.
+      if (agentSocket) {
+        const pixel = evt.t === 'mm' ? movePixel(evt, hostW, hostH, bounds) : null;
+        const pkt = encodePacket(evt, pixel);
+        if (pkt) {
+          try { agentSocket.write(pkt); } catch (_) { /* pipe đóng -> lần sau fallback */ }
+          continue;
+        }
+        // pkt null (sự kiện không mã hoá được) -> bỏ qua, không bơm nut-js lặp.
+        continue;
       }
       if (injector) await injector.injectControl(evt, hostW, hostH, bounds);
     }
@@ -65,10 +131,12 @@ function handleEvent(data) {
 }
 
 // Main bắc một MessagePort nối thẳng tới renderer host. Nhận port đó ở đây.
+// Port tới = host bắt đầu bị điều khiển -> thử dựng agent SYSTEM ngay.
 process.parentPort.on('message', (e) => {
   const port = e && e.ports && e.ports[0];
   if (!port) return;
   port.on('message', (ev) => handleEvent(ev.data));
   port.start();
   log('inject', 'đã nối MessagePort tới renderer host — sẵn sàng bơm (không qua main).');
+  setupAgent();
 });

@@ -33,4 +33,25 @@
   exports.vkToCode = function vkToCode(vk) {
     return Object.prototype.hasOwnProperty.call(MAP, vk) ? MAP[vk] : null;
   };
+
+  // Bảng ngược code -> VK, dựng từ MAP (dùng cho agent SYSTEM: cần VK để MapVirtualKey).
+  const REV = {};
+  for (const vk in MAP) {
+    if (Object.prototype.hasOwnProperty.call(MAP, vk)) REV[MAP[vk]] = Number(vk);
+  }
+  exports.codeToVk = function codeToVk(code) {
+    return Object.prototype.hasOwnProperty.call(REV, code) ? REV[code] : null;
+  };
+
+  // Phím "extended" của Windows: cần cờ KEYEVENTF_EXTENDEDKEY khi bơm scancode.
+  const EXTENDED = new Set([
+    'ControlRight', 'AltRight',
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'Insert', 'Delete', 'Home', 'End', 'PageUp', 'PageDown',
+    'NumLock', 'PrintScreen', 'ContextMenu',
+    'NumpadEnter', 'NumpadDivide',
+  ]);
+  exports.isExtendedCode = function isExtendedCode(code) {
+    return EXTENDED.has(code);
+  };
 });

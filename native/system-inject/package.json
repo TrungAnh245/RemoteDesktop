@@ -1,0 +1,10 @@
+{
+  "name": "system-inject",
+  "version": "1.0.0",
+  "description": "SYSTEM-level input injection helper (winlogon token-steal + inject agent) cho Remote Desktop",
+  "main": "index.js",
+  "gypfile": true,
+  "dependencies": {
+    "node-addon-api": "^8.2.0"
+  }
+}

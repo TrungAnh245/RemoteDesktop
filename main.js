@@ -1,0 +1,302 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog, utilityProcess, MessageChannelMain } = require('electron');
+const path = require('path');
+
+const { findTailscaleIp } = require('./tailscale');
+const { startSignalingServer } = require('./signaling-server');
+const { createInjector } = require('./input-injector');
+const { loadHook } = require('./native-hook');
+const fileReceiver = require('./file-receiver');
+const clipboardWatch = require('./clipboard-watch');
+const fs = require('fs');
+
+const SIGNALING_PORT = 47800;
+
+// Chromium mặc định giấu IP cục bộ sau tên mDNS ".local" trong ICE candidate.
+// Hai máy khác nhau không phân giải ".local" của nhau qua Tailscale => ICE không ghép
+// được cặp => media không chảy dù signaling đã thông. Tắt đi để phát IP thật (100.x).
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+
+let mainWindow = null;
+let hostServer = null;
+let injector = null;      // fallback: bơm trên main (chỉ dùng nếu tiến trình bơm riêng hỏng)
+let injectChild = null;   // tiến trình bơm riêng (đường chính)
+
+function uiLog(tag, msg, level) {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app-log', { tag, msg: String(msg), level: level || 'info' });
+    }
+  } catch (_) { /* ignore */ }
+}
+const nativeHook = loadHook();
+if (!nativeHook.available) {
+  console.warn('[native-hook] không nạp được addon — chế độ suy biến (phím best-effort, tắt khoá host).');
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1100,
+    height: 720,
+    title: 'Remote Desktop',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      // Khi host chia sẻ chính màn hình của nó, viewer có thể bấm minimize
+      // cửa sổ này. Mặc định Chromium "throttle" renderer khi cửa sổ bị
+      // minimize/che khuất -> IPC chuyển click xuống main bị dồn, xả trễ
+      // hàng chục giây (control "đơ"). Tắt throttle để renderer luôn chạy
+      // full tốc độ, click luôn tới host ngay cả khi cửa sổ đã minimize.
+      backgroundThrottling: false,
+    },
+  });
+  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  // Belt-and-suspenders: một số build Electron tôn trọng gọi runtime này hơn.
+  try { mainWindow.webContents.setBackgroundThrottling(false); } catch (_) {}
+
+  // Log vòng đời cửa sổ host: để đối chiếu khi control nghẽn (vd viewer bấm
+  // minimize cửa sổ Remote Desktop trên host) — mốc minimize/restore/blur sẽ
+  // xuất hiện ngay cạnh các dòng 'IPC trễ' nếu đó là nguyên nhân.
+  ['minimize', 'restore', 'show', 'hide', 'focus', 'blur', 'maximize', 'unmaximize'].forEach((ev) => {
+    try { mainWindow.on(ev, () => uiLog('win', `cửa sổ host: ${ev}`)); } catch (_) {}
+  });
+
+  // Dựng tiến trình bơm riêng + nối MessagePort tới renderer ngay khi renderer sẵn
+  // sàng (preload đã đăng ký nhận 'inject-port'). Chỉ dựng một lần.
+  mainWindow.webContents.on('did-finish-load', setupInjectProcess);
+
+  // getDisplayMedia (chụp không-cursor) cần handler cấp nguồn; không hiện picker.
+  // Thêm vào đây không ảnh hưởng getUserMedia legacy đang dùng cho capture thường.
+  try {
+    mainWindow.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
+      desktopCapturer.getSources({ types: ['screen'] }).then((sources) => {
+        const src = sources.find((s) => s.id === pendingCaptureSourceId) || sources[0];
+        callback(src ? { video: src } : null);
+      }).catch(() => callback(null));
+    }, { useSystemPicker: false });
+  } catch (e) { uiLog('cursor', `setDisplayMediaRequestHandler lỗi: ${e && e.message}`, 'err'); }
+}
+
+// ---- IPC: host role ----
+
+// Renderer (host) asks for the Tailscale IP to show/bind.
+ipcMain.handle('get-tailscale-ip', () => findTailscaleIp());
+
+ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);
+
+// Host renderer owns the WebRTC peer; main owns the socket server and input
+// injection. Renderer calls these to run signaling and to inject control.
+ipcMain.handle('host-start-signaling', async (_evt, ip) => {
+  if (hostServer) hostServer.close();
+  // Bơm chạy ở tiến trình riêng (dựng khi renderer load xong). Không tạo injector
+  // trên main ở đây nữa — đường main chỉ là fallback, tạo lười khi cần.
+  // QUAN TRỌNG: host chia sẻ chính màn hình của nó, nên viewer có thể vô tình
+  // kéo thanh tiêu đề / đổi cỡ cửa sổ Remote Desktop này. Trên Windows việc đó
+  // đưa cửa sổ vào VÒNG LẶP MODAL (di chuyển/đổi cỡ) chạy ngay trên luồng main
+  // của Electron -> ĐÓNG BĂNG toàn bộ main (kể cả bơm chuột) cho tới khi thoát
+  // loop, rồi xả một tràng click cũ sai chỗ. Khoá di chuyển/đổi cỡ khi chia sẻ
+  // để không bao giờ vào modal loop đó.
+  try { mainWindow.setMovable(false); mainWindow.setResizable(false); uiLog('win', 'đã khoá di chuyển/đổi cỡ cửa sổ host khi chia sẻ (tránh đóng băng main).'); } catch (_) {}
+  uiLog('signaling', `Host mở signaling server trên ${ip}:${SIGNALING_PORT}…`);
+  hostServer = startSignalingServer(ip, SIGNALING_PORT, {
+    onMessage: (msg) => {
+      uiLog('signaling', `<< nhận từ viewer: ${msg && msg.kind}`);
+      mainWindow.webContents.send('signaling-in', msg);
+    },
+    onError: (err) => {
+      uiLog('signaling', `lỗi: ${err && err.message || err}`, 'err');
+      mainWindow.webContents.send('signaling-error', String(err && err.message || err));
+    },
+  });
+  try {
+    await hostServer.ready; // chờ bind thật sự; ném nếu lỗi (vd cổng bận)
+    uiLog('signaling', `server sẵn sàng, đang lắng nghe ${ip}:${SIGNALING_PORT}.`);
+    return { ok: true };
+  } catch (err) {
+    hostServer = null;
+    uiLog('signaling', `KHÔNG bind được ${SIGNALING_PORT}: ${err && err.message || err}`, 'err');
+    return { ok: false, error: `Không mở được cổng ${SIGNALING_PORT}: ${err && err.message || err}` };
+  }
+});
+
+ipcMain.on('host-signaling-out', (_evt, msg) => {
+  uiLog('signaling', `>> gửi tới viewer: ${msg && msg.kind}`);
+  if (hostServer) hostServer.send(msg);
+});
+
+// Dựng tiến trình bơm riêng (đường chính) và bắc MessagePort nối THẲNG renderer
+// host <-> tiến trình bơm. Main chỉ bắc cầu một lần; sau đó sự kiện điều khiển
+// không còn đi qua main, nên main có đóng băng (modal loop khi minimize/maximize/
+// kéo tiêu đề) thì bơm vẫn chạy. Chỉ dựng một lần.
+function setupInjectProcess() {
+  if (injectChild) return;
+  try {
+    injectChild = utilityProcess.fork(path.join(__dirname, 'inject-process.js'));
+    injectChild.on('message', (m) => {
+      if (m && m.type === 'log') uiLog(m.tag, m.msg, m.level);
+    });
+    injectChild.on('exit', (code) => {
+      uiLog('inject', `tiến trình bơm riêng thoát (code=${code}) — sẽ dùng đường main cũ nếu cần.`, 'err');
+      injectChild = null;
+    });
+    injectChild.on('spawn', () => {
+      try {
+        const { port1, port2 } = new MessageChannelMain();
+        injectChild.postMessage({ type: 'inject-port' }, [port1]);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.postMessage('inject-port', null, [port2]);
+        }
+        uiLog('inject', 'đã dựng tiến trình bơm riêng + nối MessagePort tới renderer (bơm không qua main).');
+      } catch (e) {
+        uiLog('inject', `nối MessagePort lỗi: ${e && e.message}`, 'err');
+      }
+    });
+  } catch (e) {
+    injectChild = null;
+    uiLog('inject', `KHÔNG dựng được tiến trình bơm riêng: ${e && e.message} — dùng đường main cũ.`, 'err');
+  }
+}
+
+// Fallback: host renderer forward sự kiện điều khiển qua IPC để bơm trên MAIN.
+// Chỉ dùng khi MessagePort tới tiến trình bơm riêng chưa sẵn/hỏng (renderer tự
+// chọn: có port thì đi thẳng, không thì mới gọi đường này). Hàng đợi: gộp mm liên
+// tiếp, xử lý tuần tự (single-flight).
+let injectSeq = 0;
+const injectQueue = [];
+let injectDraining = false;
+
+async function drainInject() {
+  injectDraining = true;
+  try {
+    while (injectQueue.length) {
+      const item = injectQueue.shift();
+      const { evt, hostW, hostH, bounds, sentAt, seq } = item;
+      if (evt && evt.t && evt.t !== 'mm') {
+        const gap = sentAt ? Date.now() - sentAt : -1;
+        uiLog('inject', `#${seq} thực thi ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (gapIPC=${gap}ms q=${injectQueue.length})`);
+        if (gap > 300) uiLog('inject', `#${seq} ⚠ trễ ${gap}ms — main đang bận/đóng băng?`, 'err');
+      }
+      await injector.injectControl(evt, hostW, hostH, bounds);
+    }
+  } finally {
+    injectDraining = false;
+  }
+}
+
+ipcMain.on('inject-control', (_evt, { evt, hostW, hostH, bounds, sentAt }) => {
+  if (!injector) {
+    // Tạo lười: chỉ xảy ra khi renderer rơi về đường main (port chưa sẵn).
+    try {
+      injector = createInjector((m) => uiLog('inject', m, 'err'));
+      uiLog('inject', 'injector main (fallback) khởi tạo OK.');
+    } catch (e) {
+      uiLog('inject', `injector fallback lỗi nạp: ${e && e.message}`, 'err');
+      return;
+    }
+  }
+  injectSeq++;
+  const item = { evt, hostW, hostH, bounds, sentAt, seq: injectSeq };
+  // Gộp mm liên tiếp: nếu cuối hàng đã là mm thì thay bằng điểm mới nhất.
+  const last = injectQueue[injectQueue.length - 1];
+  if (evt && evt.t === 'mm' && last && last.evt && last.evt.t === 'mm') {
+    injectQueue[injectQueue.length - 1] = item;
+  } else {
+    injectQueue.push(item);
+  }
+  if (!injectDraining) drainInject();
+});
+
+ipcMain.handle('capture-screen-source', async () => {
+  const sources = await desktopCapturer.getSources({ types: ['screen'] });
+  return sources.length ? sources[0].id : null;
+});
+
+// Nguồn mà getDisplayMedia (chụp không-cursor) sẽ dùng; renderer set trước khi gọi.
+let pendingCaptureSourceId = null;
+ipcMain.handle('set-capture-source', (_evt, id) => { pendingCaptureSourceId = id; return true; });
+
+// Liệt kê các màn hình (nguồn capture + bounds + thumbnail) để viewer chọn.
+ipcMain.handle('list-screens', async () => {
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'], thumbnailSize: { width: 240, height: 135 },
+  });
+  const displays = screen.getAllDisplays();
+  return sources.map((s, i) => {
+    const d = displays.find((dd) => String(dd.id) === String(s.display_id)) || displays[i] || displays[0];
+    let bounds = null;
+    if (d) {
+      // Electron trả bounds theo DIP; nut-js và video chụp làm việc theo pixel vật
+      // lý. Quy đổi bằng scaleFactor để bơm chuột đúng trên màn hình có DPI scaling.
+      const sf = d.scaleFactor || 1;
+      bounds = {
+        x: Math.round(d.bounds.x * sf), y: Math.round(d.bounds.y * sf),
+        width: Math.round(d.bounds.width * sf), height: Math.round(d.bounds.height * sf),
+      };
+    }
+    return { id: s.id, name: s.name, bounds, thumbnail: s.thumbnail.toDataURL() };
+  });
+});
+
+// ---- Native low-level hook ----
+let hookStarted = false;
+ipcMain.handle('native-hook-available', () => nativeHook.available);
+ipcMain.on('native-hook-start', () => {
+  if (hookStarted || !nativeHook.available) return;
+  hookStarted = true;
+  nativeHook.start((evt) => {
+    if (mainWindow) mainWindow.webContents.send('native-key', evt);
+  });
+});
+ipcMain.on('native-hook-stop', () => {
+  if (!hookStarted) return;
+  hookStarted = false;
+  try { nativeHook.stop(); } catch {}
+});
+ipcMain.on('native-hook-suppress', (_evt, on) => nativeHook.setSuppressKeys(on));
+ipcMain.on('native-hook-lock', (_evt, on) => nativeHook.setLockInput(on));
+
+// ---- Nhận file ----
+ipcMain.on('file-begin', (_evt, { id, name, size }) => fileReceiver.begin(id, name, size));
+ipcMain.on('file-chunk', (_evt, { id, buf }) => {
+  const p = fileReceiver.chunk(id, buf);
+  if (p && mainWindow) mainWindow.webContents.send('file-progress', { id, ...p });
+});
+ipcMain.on('file-end', (_evt, { id }) => {
+  const p = fileReceiver.end(id);
+  if (mainWindow) mainWindow.webContents.send('file-done', { id, path: p });
+});
+ipcMain.handle('open-received-folder', () => shell.openPath(fileReceiver.dir()));
+
+// ---- Clipboard sync ----
+ipcMain.on('clip-watch-start', () => {
+  clipboardWatch.start((c) => { if (mainWindow) mainWindow.webContents.send('clip-local', c); });
+});
+ipcMain.on('clip-watch-stop', () => clipboardWatch.stop());
+ipcMain.on('clip-apply', (_evt, { kind, data }) => clipboardWatch.apply(kind, data));
+ipcMain.handle('read-file-for-send', async (_evt, p) => {
+  try {
+    const bytes = await fs.promises.readFile(p);
+    return { name: path.basename(p), bytes };
+  } catch (e) { return null; }
+});
+
+// ---- Lưu bản ghi màn hình (.webm) ----
+ipcMain.handle('save-recording', async (_evt, bytes) => {
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const def = path.join(app.getPath('downloads'), `remote-rec-${ts}.webm`);
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, { defaultPath: def });
+  if (canceled || !filePath) return null;
+  await fs.promises.writeFile(filePath, Buffer.from(bytes));
+  return filePath;
+});
+
+app.whenReady().then(createWindow);
+
+app.on('will-quit', () => { try { nativeHook.stop(); } catch {} });
+
+app.on('window-all-closed', () => {
+  if (hostServer) hostServer.close();
+  if (process.platform !== 'darwin') app.quit();
+});

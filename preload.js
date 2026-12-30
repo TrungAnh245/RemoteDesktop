@@ -1,0 +1,66 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+// MessagePort nối THẲNG tới tiến trình bơm riêng (do main bắc cầu). Có nó thì
+// sự kiện điều khiển đi thẳng, không qua main -> main đóng băng (modal loop khi
+// minimize/maximize/kéo tiêu đề) cũng không làm kẹt bơm.
+let injectPort = null;
+ipcRenderer.on('inject-port', (e) => {
+  injectPort = (e.ports && e.ports[0]) || null;
+  if (injectPort) injectPort.start();
+});
+
+contextBridge.exposeInMainWorld('api', {
+  getTailscaleIp: () => ipcRenderer.invoke('get-tailscale-ip'),
+  getSignalingPort: () => ipcRenderer.invoke('get-signaling-port'),
+  captureScreenSource: () => ipcRenderer.invoke('capture-screen-source'),
+  listScreens: () => ipcRenderer.invoke('list-screens'),
+  setCaptureSource: (id) => ipcRenderer.invoke('set-capture-source', id),
+
+  // Host signaling bridge
+  hostStartSignaling: (ip) => ipcRenderer.invoke('host-start-signaling', ip),
+  hostSignalingOut: (msg) => ipcRenderer.send('host-signaling-out', msg),
+  onSignalingIn: (cb) => ipcRenderer.on('signaling-in', (_e, msg) => cb(msg)),
+  onSignalingError: (cb) => ipcRenderer.on('signaling-error', (_e, m) => cb(m)),
+
+  // Host input injection. sentAt: mốc renderer gửi, để đo độ trễ (cùng máy -> cùng
+  // đồng hồ). Ưu tiên MessagePort (thẳng tới tiến trình bơm, không qua main);
+  // chưa có port thì rơi về IPC đường main cũ.
+  injectControl: (evt, hostW, hostH, bounds) => {
+    const payload = { evt, hostW, hostH, bounds, sentAt: Date.now() };
+    if (injectPort) {
+      try { injectPort.postMessage(payload); return; } catch (_) { /* rơi về IPC */ }
+    }
+    ipcRenderer.send('inject-control', payload);
+  },
+
+  // Native low-level hook (viewer: phím đặc biệt; host: khoá input)
+  nativeHookAvailable: () => ipcRenderer.invoke('native-hook-available'),
+  nativeHookStart: () => ipcRenderer.send('native-hook-start'),
+  nativeHookStop: () => ipcRenderer.send('native-hook-stop'),
+  setSuppressKeys: (on) => ipcRenderer.send('native-hook-suppress', on),
+  setLockInput: (on) => ipcRenderer.send('native-hook-lock', on),
+  onNativeKey: (cb) => ipcRenderer.on('native-key', (_e, evt) => cb(evt)),
+
+  // Nhận file
+  fileBegin: (info) => ipcRenderer.send('file-begin', info),
+  fileChunk: (info) => ipcRenderer.send('file-chunk', info),
+  fileEnd: (info) => ipcRenderer.send('file-end', info),
+  onFileProgress: (cb) => ipcRenderer.on('file-progress', (_e, p) => cb(p)),
+  onFileDone: (cb) => ipcRenderer.on('file-done', (_e, p) => cb(p)),
+  openReceivedFolder: () => ipcRenderer.invoke('open-received-folder'),
+  readFileForSend: (p) => ipcRenderer.invoke('read-file-for-send', p),
+
+  // Clipboard sync
+  clipWatchStart: () => ipcRenderer.send('clip-watch-start'),
+  clipWatchStop: () => ipcRenderer.send('clip-watch-stop'),
+  clipApply: (info) => ipcRenderer.send('clip-apply', info),
+  onClipLocal: (cb) => ipcRenderer.on('clip-local', (_e, c) => cb(c)),
+
+  // Ghi màn hình
+  saveRecording: (bytes) => ipcRenderer.invoke('save-recording', bytes),
+
+  // Log tiến trình chính -> tab Logs
+  onLog: (cb) => ipcRenderer.on('app-log', (_e, d) => cb(d)),
+});
