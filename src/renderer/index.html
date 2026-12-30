@@ -43,11 +43,21 @@
     #viewerToolbar {
       position: absolute; top: 0; left: 0; right: 0; height: 40px;
       display: none; align-items: center; gap: 6px; padding: 0 10px; z-index: 30;
-      background: rgba(20,22,27,0.9); border-bottom: 1px solid #2c313b;
+      background: rgba(20,22,27,0.95); border-bottom: 1px solid #2c313b;
       backdrop-filter: blur(6px); font-size: 13px; color: #e8eaed;
-      opacity: 0.55; transition: opacity 0.15s;
+      opacity: 1; transform: translateY(-100%); transition: transform 0.18s ease;
     }
-    #viewerToolbar:hover { opacity: 1; }
+    #viewerToolbar.revealed { transform: translateY(0); }
+    /* Tay nắm nhỏ, chỉ hiện khi rê chuột lên vùng trên — không che màn hình lúc thường */
+    #toolbarHandle {
+      position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+      z-index: 29; display: none; align-items: center; gap: 6px;
+      padding: 1px 16px 3px; font-size: 11px; line-height: 1.4; color: #cdd2d8;
+      background: rgba(20,22,27,0.7); border: 1px solid #2c313b; border-top: none;
+      border-radius: 0 0 8px 8px; cursor: pointer; opacity: 0; transition: opacity 0.18s;
+      user-select: none;
+    }
+    #toolbarHandle.vis { opacity: 0.9; }
     #viewerToolbar .vb-group { position: relative; }
     #viewerToolbar .vb-btn {
       background: #272c36; border: 1px solid #343b47; border-radius: 6px;
@@ -184,6 +194,7 @@
       <span class="vb-spacer"></span>
       <button class="vb-btn vb-close" id="btnDisconnect" type="button" title="Ngắt kết nối, về màn chọn vai">✖ Đóng</button>
     </div>
+    <div id="toolbarHandle" title="Mở thanh công cụ">▾ Công cụ</div>
     <video id="remoteVideo" autoplay playsinline></video>
   </div>
 
