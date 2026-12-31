@@ -16,19 +16,33 @@
   }
   function showPicker() { stageEl.style.display = 'none'; hostActiveEl.style.display = 'none'; pickerEl.style.display = 'flex'; }
 
-  // Hiển thị IP Tailscale của máy này trên thẻ Host.
+  // Hiển thị MỌI địa chỉ kết nối được (host mở trên mọi interface): Tailscale
+  // trước, rồi LAN. Viewer có thể dùng bất kỳ địa chỉ nào trong danh sách.
   (async () => {
-    const ip = await window.api.getTailscaleIp();
     const el = document.getElementById('myip');
-    el.textContent = ip
-      ? `Địa chỉ Tailscale: ${ip}`
-      : 'Không tìm thấy địa chỉ Tailscale — hãy bật Tailscale rồi mở lại.';
+    let list = [];
+    try { list = (await window.api.getConnectableIps()) || []; } catch (_) {}
+    if (!list.length) {
+      el.textContent = 'Không tìm thấy địa chỉ IPv4 — kiểm tra mạng/Tailscale rồi mở lại.';
+      return;
+    }
+    const ts = list.filter((x) => x.kind === 'tailscale').map((x) => x.address);
+    const lan = list.filter((x) => x.kind === 'lan').map((x) => x.address);
+    const lines = [];
+    if (ts.length) lines.push(`Tailscale (khuyến nghị): ${ts.join(', ')}`);
+    if (lan.length) lines.push(`LAN/khác: ${lan.join(', ')}`);
+    el.textContent = `Viewer gõ một trong các địa chỉ này — ${lines.join('  •  ')}`;
   })();
 
   document.getElementById('btnHost').addEventListener('click', async () => {
-    const ip = await window.api.getTailscaleIp();
-    if (!ip) { setStatus('Lỗi: không tìm thấy địa chỉ Tailscale. Hãy bật Tailscale.'); return; }
-    showHostActive(`Chờ máy điều khiển kết nối tới ${ip}…`);
+    // Host mở trên mọi interface — không cần Tailscale. Lấy địa chỉ gợi ý để hiển
+    // thị (Tailscale trước, else LAN); nếu không có IPv4 nào thì mới báo lỗi.
+    let list = [];
+    try { list = (await window.api.getConnectableIps()) || []; } catch (_) {}
+    const ip = list.length ? list[0].address : null;
+    if (!ip) { setStatus('Lỗi: không tìm thấy địa chỉ IPv4 nào. Kiểm tra mạng/Tailscale.'); return; }
+    const all = list.map((x) => x.address).join(' / ');
+    showHostActive(`Chờ máy điều khiển kết nối — địa chỉ: ${all}…`);
     startHostPeer({ setStatus: (t) => { setStatus(t); showHostActive(t); }, showPicker, ip });
     // Cảnh báo nếu chưa chạy quyền Admin (UIPI: không điều khiển được VMware…).
     if (window.api.isElevated) {

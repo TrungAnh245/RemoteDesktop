@@ -46,3 +46,26 @@ test('chấp nhận biên dưới 100.64 và biên trên 100.127', () => {
     '100.127.255.255'
   );
 });
+
+const { listConnectableIps } = require('../src/main/tailscale');
+
+test('listConnectableIps: Tailscale đứng trước, rồi LAN; bỏ internal/link-local/IPv6', () => {
+  const ifaces = {
+    eth: [
+      { family: 'IPv4', address: '192.168.1.5', internal: false },
+      { family: 'IPv6', address: 'fe80::1', internal: false },
+    ],
+    ts: [{ family: 'IPv4', address: '100.101.102.103', internal: false }],
+    lo: [{ family: 'IPv4', address: '127.0.0.1', internal: true }],
+    ll: [{ family: 'IPv4', address: '169.254.1.1', internal: false }],
+  };
+  const list = listConnectableIps(ifaces);
+  assert.deepStrictEqual(list, [
+    { address: '100.101.102.103', kind: 'tailscale' },
+    { address: '192.168.1.5', kind: 'lan' },
+  ]);
+});
+
+test('listConnectableIps: rỗng khi không có IPv4 dùng được', () => {
+  assert.deepStrictEqual(listConnectableIps({ lo: [{ family: 'IPv4', address: '127.0.0.1', internal: true }] }), []);
+});

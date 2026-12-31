@@ -3,7 +3,7 @@
 const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog, utilityProcess, MessageChannelMain } = require('electron');
 const path = require('path');
 
-const { findTailscaleIp } = require('./tailscale');
+const { findTailscaleIp, listConnectableIps } = require('./tailscale');
 const { startSignalingServer } = require('./signaling-server');
 const { createInjector } = require('./input-injector');
 const { loadHook } = require('./native-hook');
@@ -84,6 +84,9 @@ function createWindow() {
 // Renderer (host) asks for the Tailscale IP to show/bind.
 ipcMain.handle('get-tailscale-ip', () => findTailscaleIp());
 
+// Mọi địa chỉ IPv4 kết nối được (host bind trên mọi interface) — Tailscale trước.
+ipcMain.handle('get-connectable-ips', () => listConnectableIps());
+
 ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);
 
 // Host renderer owns the WebRTC peer; main owns the socket server and input
@@ -99,8 +102,10 @@ ipcMain.handle('host-start-signaling', async (_evt, ip) => {
   // loop, rồi xả một tràng click cũ sai chỗ. Khoá di chuyển/đổi cỡ khi chia sẻ
   // để không bao giờ vào modal loop đó.
   try { mainWindow.setMovable(false); mainWindow.setResizable(false); uiLog('win', 'đã khoá di chuyển/đổi cỡ cửa sổ host khi chia sẻ (tránh đóng băng main).'); } catch (_) {}
-  uiLog('signaling', `Host mở signaling server trên ${ip}:${SIGNALING_PORT}…`);
-  hostServer = startSignalingServer(ip, SIGNALING_PORT, {
+  // Bind MỌI interface (0.0.0.0) để viewer gõ bất kỳ địa chỉ nào của host
+  // (Tailscale / LAN / Wi-Fi) đều tới được signaling. `ip` chỉ dùng để log/hiển thị.
+  uiLog('signaling', `Host mở signaling server trên 0.0.0.0:${SIGNALING_PORT} (mọi interface; địa chỉ gợi ý ${ip})…`);
+  hostServer = startSignalingServer('0.0.0.0', SIGNALING_PORT, {
     onMessage: (msg) => {
       uiLog('signaling', `<< nhận từ viewer: ${msg && msg.kind}`);
       mainWindow.webContents.send('signaling-in', msg);
@@ -112,7 +117,7 @@ ipcMain.handle('host-start-signaling', async (_evt, ip) => {
   });
   try {
     await hostServer.ready; // chờ bind thật sự; ném nếu lỗi (vd cổng bận)
-    uiLog('signaling', `server sẵn sàng, đang lắng nghe ${ip}:${SIGNALING_PORT}.`);
+    uiLog('signaling', `server sẵn sàng, lắng nghe mọi interface :${SIGNALING_PORT} (viewer có thể gõ ${ip} hoặc IP LAN).`);
     return { ok: true };
   } catch (err) {
     hostServer = null;

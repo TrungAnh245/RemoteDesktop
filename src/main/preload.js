@@ -13,6 +13,7 @@ ipcRenderer.on('inject-port', (e) => {
 
 contextBridge.exposeInMainWorld('api', {
   getTailscaleIp: () => ipcRenderer.invoke('get-tailscale-ip'),
+  getConnectableIps: () => ipcRenderer.invoke('get-connectable-ips'),
   getSignalingPort: () => ipcRenderer.invoke('get-signaling-port'),
   captureScreenSource: () => ipcRenderer.invoke('capture-screen-source'),
   listScreens: () => ipcRenderer.invoke('list-screens'),
