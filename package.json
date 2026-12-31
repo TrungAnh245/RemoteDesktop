@@ -13,7 +13,7 @@
     "dist": "electron-builder --win"
   },
   "build": {
-    "appId": "net.vcslab.remotedesktop",
+    "appId": "com.trunganh.remotedesktop",
     "productName": "Remote Desktop",
     "files": ["src/**/*", "package.json", "native/lowlevel-hook/index.js", "native/lowlevel-hook/build/Release/*.node", "native/system-inject/index.js", "native/system-inject/build/Release/*.node", "native/system-inject/build/Release/inject-agent.exe"],
     "asarUnpack": ["native/lowlevel-hook/build/Release/*.node", "native/system-inject/build/Release/inject-agent.exe"],
@@ -21,7 +21,7 @@
       "target": ["nsis", "portable"]
     }
   },
-  "author": "khoidv1",
+  "author": "TrungAnh245",
   "license": "MIT",
   "devDependencies": {
     "electron": "^33.0.0",
