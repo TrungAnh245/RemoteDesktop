@@ -3,6 +3,7 @@
 const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog, utilityProcess, MessageChannelMain, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 const { buildTrayIconBGRA } = require('./tray-icon');
+const { TASK_NAME: ADMIN_TASK, buildRegisterScript, buildUnregisterScript } = require('./autostart-admin');
 
 const { findTailscaleIp, listConnectableIps } = require('./tailscale');
 const { startSignalingServer } = require('./signaling-server');
@@ -59,15 +60,65 @@ function setAutoStart(on) {
   try { app.setLoginItemSettings({ openAtLogin: !!on, args: ['--hidden'] }); } catch (_) {}
 }
 
+// Auto-start quyền Admin qua Task Scheduler. Query không cần elevation; tạo/gỡ cần.
+function adminAutoStartEnabled() {
+  try {
+    require('child_process').execFileSync('schtasks', ['/Query', '/TN', ADMIN_TASK],
+      { stdio: 'ignore', windowsHide: true });
+    return true;
+  } catch (_) { return false; }
+}
+// Chạy một script PowerShell Ở MỨC ADMIN (UAC): mã hoá base64 (UTF-16LE) để tránh
+// mọi rắc rối trích dẫn, Start-Process -Verb RunAs -Wait để chờ xong.
+function runElevatedPowershell(script, done) {
+  try {
+    const b64 = Buffer.from(script, 'utf16le').toString('base64');
+    const outer = `Start-Process powershell -WindowStyle Hidden -Verb RunAs -Wait -ArgumentList '-NoProfile','-EncodedCommand','${b64}'`;
+    require('child_process').execFile('powershell.exe',
+      ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', outer],
+      { windowsHide: true }, (err) => { if (done) done(err); });
+  } catch (e) { if (done) done(e); }
+}
+function setAdminAutoStart(on) {
+  const script = on ? buildRegisterScript(process.execPath) : buildUnregisterScript();
+  runElevatedPowershell(script, () => {
+    // Bật admin-autostart thì tắt Run key thường (tránh chạy 2 bản). Không cần UAC.
+    if (on) { try { setAutoStart(false); } catch (_) {} }
+    refreshTrayMenu();
+  });
+  // UAC chạy nền; cập nhật lại menu sau một nhịp phòng khi -Wait trả chậm.
+  setTimeout(refreshTrayMenu, 2500);
+}
+
+function refreshTrayMenu() {
+  try { if (tray) tray.setContextMenu(buildTrayMenu()); } catch (_) {}
+}
+
 function buildTrayMenu() {
+  const adminOn = adminAutoStartEnabled();
   return Menu.buildFromTemplate([
     { label: 'Mở cửa sổ Remote Desktop', click: () => showMainWindow() },
     { type: 'separator' },
     {
       label: 'Khởi động cùng Windows',
       type: 'checkbox',
-      checked: autoStartEnabled(),
-      click: (item) => { setAutoStart(item.checked); },
+      checked: autoStartEnabled() && !adminOn,
+      click: (item) => {
+        if (item.checked) {
+          // Bật bản thường: nếu đang có bản Admin thì gỡ (tránh chạy 2 bản) — UAC.
+          if (adminOn) setAdminAutoStart(false);
+          setAutoStart(true);
+        } else {
+          setAutoStart(false);
+        }
+        refreshTrayMenu();
+      },
+    },
+    {
+      label: 'Khởi động cùng Windows (quyền Admin)',
+      type: 'checkbox',
+      checked: adminOn,
+      click: (item) => { setAdminAutoStart(item.checked); }, // UAC một lần
     },
     { type: 'separator' },
     { label: 'Thoát hẳn', click: () => { isQuitting = true; app.quit(); } },
