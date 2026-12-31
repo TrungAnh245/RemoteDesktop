@@ -95,23 +95,28 @@ std::string LaunchAgent(const std::wstring& agentPath, const std::wstring& pipeN
 
   // Command line: "agent" "pipe"  (phải là buffer ghi được).
   std::wstring cmd = L"\"" + agentPath + L"\" \"" + pipeName + L"\"";
-  DWORD flags = CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | DETACHED_PROCESS;
 
   // Ưu tiên CreateProcessWithTokenW: chỉ đòi SeImpersonatePrivilege (admin CÓ sẵn).
   // CreateProcessAsUserW đòi SeAssignPrimaryTokenPrivilege — admin KHÔNG có (chỉ
   // SYSTEM), nên nó trả ERROR_PRIVILEGE_NOT_HELD (lỗi 1314). Dùng WithToken trước,
   // rớt xuống AsUser nếu lỗi (ví dụ môi trường đã cấp SeAssignPrimaryToken).
+  //
+  // QUAN TRỌNG: CreateProcessWithTokenW CHỈ chấp nhận một tập cờ hẹp — KHÔNG có
+  // CREATE_NO_WINDOW / DETACHED_PROCESS, nếu truyền sẽ trả ERROR_INVALID_PARAMETER
+  // (lỗi 87). Agent đã là GUI subsystem nên không nháy console dù thiếu NO_WINDOW.
   std::wstring cmdBuf = cmd;
   PROCESS_INFORMATION pi = {};
   ok = CreateProcessWithTokenW(
-    hDup, 0, agentPath.c_str(), &cmdBuf[0], flags, env, nullptr, &si, &pi);
+    hDup, 0, agentPath.c_str(), &cmdBuf[0], CREATE_UNICODE_ENVIRONMENT,
+    env, nullptr, &si, &pi);
   DWORD errWith = ok ? 0 : GetLastError();
 
   if (!ok) {
     cmdBuf = cmd; // phục hồi buffer (API trước có thể đã sửa)
     ok = CreateProcessAsUserW(
       hDup, agentPath.c_str(), &cmdBuf[0], nullptr, nullptr, FALSE,
-      flags, env, nullptr, &si, &pi);
+      CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | DETACHED_PROCESS,
+      env, nullptr, &si, &pi);
   }
 
   std::string err;

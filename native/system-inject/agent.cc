@@ -103,6 +103,12 @@ static void doKey(uint16_t vk, uint8_t extended, uint8_t down) {
 }
 
 int main(int argc, char** argv) {
+  // Ẩn cửa sổ console ngay: agent là console subsystem (CreateProcessWithTokenW
+  // không nhận CREATE_NO_WINDOW), nên tự giấu để không nháy cửa sổ đen cho user.
+  HWND con = GetConsoleWindow();
+  if (con) ShowWindow(con, SW_HIDE);
+  FreeConsole();
+
   // argv[1] = tên named pipe đầy đủ, vd \\.\pipe\remotedesktop-inject-xxx
   if (argc < 2 || !argv[1] || !*argv[1]) return 1;
   char pipeName[512];
