@@ -95,13 +95,24 @@ std::string LaunchAgent(const std::wstring& agentPath, const std::wstring& pipeN
 
   // Command line: "agent" "pipe"  (phải là buffer ghi được).
   std::wstring cmd = L"\"" + agentPath + L"\" \"" + pipeName + L"\"";
-  std::wstring cmdBuf = cmd; // CreateProcessAsUser có thể sửa buffer
+  DWORD flags = CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | DETACHED_PROCESS;
 
+  // Ưu tiên CreateProcessWithTokenW: chỉ đòi SeImpersonatePrivilege (admin CÓ sẵn).
+  // CreateProcessAsUserW đòi SeAssignPrimaryTokenPrivilege — admin KHÔNG có (chỉ
+  // SYSTEM), nên nó trả ERROR_PRIVILEGE_NOT_HELD (lỗi 1314). Dùng WithToken trước,
+  // rớt xuống AsUser nếu lỗi (ví dụ môi trường đã cấp SeAssignPrimaryToken).
+  std::wstring cmdBuf = cmd;
   PROCESS_INFORMATION pi = {};
-  ok = CreateProcessAsUserW(
-    hDup, agentPath.c_str(), &cmdBuf[0], nullptr, nullptr, FALSE,
-    CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW | DETACHED_PROCESS,
-    env, nullptr, &si, &pi);
+  ok = CreateProcessWithTokenW(
+    hDup, 0, agentPath.c_str(), &cmdBuf[0], flags, env, nullptr, &si, &pi);
+  DWORD errWith = ok ? 0 : GetLastError();
+
+  if (!ok) {
+    cmdBuf = cmd; // phục hồi buffer (API trước có thể đã sửa)
+    ok = CreateProcessAsUserW(
+      hDup, agentPath.c_str(), &cmdBuf[0], nullptr, nullptr, FALSE,
+      flags, env, nullptr, &si, &pi);
+  }
 
   std::string err;
   if (ok) {
@@ -109,7 +120,8 @@ std::string LaunchAgent(const std::wstring& agentPath, const std::wstring& pipeN
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
   } else {
-    err = "CreateProcessAsUser lỗi " + std::to_string(GetLastError());
+    err = "CreateProcessWithToken lỗi " + std::to_string(errWith) +
+          " / CreateProcessAsUser lỗi " + std::to_string(GetLastError());
   }
   if (env) DestroyEnvironmentBlock(env);
   CloseHandle(hDup);
