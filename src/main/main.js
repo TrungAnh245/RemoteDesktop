@@ -1,7 +1,8 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog, utilityProcess, MessageChannelMain } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, shell, screen, dialog, utilityProcess, MessageChannelMain, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
+const { buildTrayIconBGRA } = require('./tray-icon');
 
 const { findTailscaleIp, listConnectableIps } = require('./tailscale');
 const { startSignalingServer } = require('./signaling-server');
@@ -35,11 +36,64 @@ if (!nativeHook.available) {
   console.warn('[native-hook] không nạp được addon — chế độ suy biến (phím best-effort, tắt khoá host).');
 }
 
+// Cờ dòng lệnh: --hidden (khởi động ẩn xuống khay, dùng khi auto-start cùng
+// Windows), --relaunched-admin (bản elevated, bỏ qua single-instance lock vì bản
+// cũ đang tự thoát).
+const START_HIDDEN = process.argv.includes('--hidden');
+let isQuitting = false; // chỉ thoát hẳn khi qua menu khay "Thoát"
+let tray = null;
+let closeToTrayNoticed = false;
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) { createWindow(); return; }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function autoStartEnabled() {
+  try { return !!app.getLoginItemSettings().openAtLogin; } catch (_) { return false; }
+}
+function setAutoStart(on) {
+  // Ghi registry Run key của user; mở ẩn xuống khay khi boot.
+  try { app.setLoginItemSettings({ openAtLogin: !!on, args: ['--hidden'] }); } catch (_) {}
+}
+
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'Mở cửa sổ Remote Desktop', click: () => showMainWindow() },
+    { type: 'separator' },
+    {
+      label: 'Khởi động cùng Windows',
+      type: 'checkbox',
+      checked: autoStartEnabled(),
+      click: (item) => { setAutoStart(item.checked); },
+    },
+    { type: 'separator' },
+    { label: 'Thoát hẳn', click: () => { isQuitting = true; app.quit(); } },
+  ]);
+}
+
+function createTray() {
+  if (tray) return;
+  try {
+    const size = 32;
+    const img = nativeImage.createFromBitmap(buildTrayIconBGRA(size), { width: size, height: size });
+    tray = new Tray(img);
+    tray.setToolTip('Remote Desktop — đang chạy nền');
+    tray.setContextMenu(buildTrayMenu());
+    tray.on('double-click', () => showMainWindow());
+  } catch (e) {
+    uiLog('win', `không tạo được tray: ${e && e.message}`, 'err');
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 720,
     title: 'Remote Desktop',
+    show: !START_HIDDEN, // auto-start ẩn: chỉ hiện khi user mở từ khay
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -61,6 +115,19 @@ function createWindow() {
   // xuất hiện ngay cạnh các dòng 'IPC trễ' nếu đó là nguyên nhân.
   ['minimize', 'restore', 'show', 'hide', 'focus', 'blur', 'maximize', 'unmaximize'].forEach((ev) => {
     try { mainWindow.on(ev, () => uiLog('win', `cửa sổ host: ${ev}`)); } catch (_) {}
+  });
+
+  // Nhấn X không thoát: chỉ ẩn xuống khay để vẫn chạy nền (host vẫn chia sẻ,
+  // viewer kết nối lại được). Thoát hẳn qua menu khay "Thoát".
+  mainWindow.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      mainWindow.hide();
+      if (!closeToTrayNoticed) {
+        closeToTrayNoticed = true;
+        try { if (tray) tray.displayBalloon && tray.displayBalloon({ title: 'Remote Desktop', content: 'Vẫn chạy nền ở khay. Nhấp icon để mở lại.' }); } catch (_) {}
+      }
+    }
   });
 
   // Dựng tiến trình bơm riêng + nối MessagePort tới renderer ngay khi renderer sẵn
@@ -152,11 +219,14 @@ ipcMain.handle('is-elevated', () => checkElevated());
 ipcMain.on('relaunch-as-admin', () => {
   try {
     const exe = process.execPath; // Remote Desktop.exe
+    // Truyền --relaunched-admin để bản elevated bỏ qua single-instance lock
+    // (bản cũ còn giữ lock ~800ms trước khi thoát).
     require('child_process').spawn(
       'powershell.exe',
-      ['-NoProfile', '-Command', `Start-Process -FilePath '${exe.replace(/'/g, "''")}' -Verb RunAs`],
+      ['-NoProfile', '-Command', `Start-Process -FilePath '${exe.replace(/'/g, "''")}' -Verb RunAs -ArgumentList '--relaunched-admin'`],
       { detached: true, stdio: 'ignore', windowsHide: true }
     ).unref();
+    isQuitting = true; // cho phép thoát hẳn (không chỉ ẩn xuống khay)
     setTimeout(() => app.quit(), 800); // nhường cổng 47800 cho bản elevated
   } catch (e) {
     uiLog('host', `Không khởi động lại bằng Admin được: ${e && e.message}`, 'err');
@@ -329,11 +399,23 @@ ipcMain.handle('save-recording', async (_evt, bytes) => {
   return filePath;
 });
 
-app.whenReady().then(createWindow);
+// Single-instance: tránh hai bản tranh cổng 47800 khi auto-start + user mở tay.
+// Bản elevated (--relaunched-admin) bỏ qua lock vì bản cũ đang tự thoát nhường chỗ.
+const skipLock = process.argv.includes('--relaunched-admin');
+if (!skipLock && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showMainWindow());
+  app.whenReady().then(() => { createWindow(); createTray(); });
+}
 
-app.on('will-quit', () => { try { nativeHook.stop(); } catch {} });
+app.on('will-quit', () => {
+  try { nativeHook.stop(); } catch {}
+  try { if (hostServer) hostServer.close(); } catch {}
+});
 
+// KHÔNG thoát khi "hết cửa sổ": cửa sổ chỉ ẩn xuống khay, app chạy nền tiếp.
+// Chỉ thực sự thoát khi user chọn "Thoát hẳn" (isQuitting=true).
 app.on('window-all-closed', () => {
-  if (hostServer) hostServer.close();
-  if (process.platform !== 'darwin') app.quit();
+  if (isQuitting && process.platform !== 'darwin') app.quit();
 });
