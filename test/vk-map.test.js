@@ -61,6 +61,27 @@ test('codeToVk returns null for unknown code', () => {
   assert.strictEqual(codeToVk('NoSuchKey'), null);
 });
 
+test('codeToVk maps keys that were previously dropped', () => {
+  // NumpadEnter chia sẻ VK_RETURN (0x0d) với Enter nhưng phải gửi được (extended).
+  assert.strictEqual(codeToVk('NumpadEnter'), 0x0d);
+  assert.strictEqual(isExtendedCode('NumpadEnter'), true);
+  // Phím ISO cạnh Shift trái (VK_OEM_102).
+  assert.strictEqual(codeToVk('IntlBackslash'), 0xe2);
+  // F13..F24 (VK 0x7c..0x87).
+  assert.strictEqual(codeToVk('F13'), 0x7c);
+  assert.strictEqual(codeToVk('F24'), 0x87);
+  // Media / âm lượng (extended keys).
+  assert.strictEqual(codeToVk('AudioVolumeMute'), 0xad);
+  assert.strictEqual(codeToVk('AudioVolumeDown'), 0xae);
+  assert.strictEqual(codeToVk('AudioVolumeUp'), 0xaf);
+  assert.strictEqual(codeToVk('MediaTrackNext'), 0xb0);
+  assert.strictEqual(codeToVk('MediaTrackPrevious'), 0xb1);
+  assert.strictEqual(codeToVk('MediaStop'), 0xb2);
+  assert.strictEqual(codeToVk('MediaPlayPause'), 0xb3);
+  assert.strictEqual(isExtendedCode('AudioVolumeUp'), true);
+  assert.strictEqual(isExtendedCode('MediaPlayPause'), true);
+});
+
 test('isExtendedCode flags the Windows extended keys', () => {
   // Phím mở rộng: Ctrl/Alt phải, các phím điều hướng, numpad enter/divide.
   assert.strictEqual(isExtendedCode('ControlRight'), true);

@@ -23,8 +23,14 @@
   for (let vk = 0x41; vk <= 0x5a; vk++) MAP[vk] = 'Key' + String.fromCharCode(vk);
   // 0-9 (hàng số trên)
   for (let vk = 0x30; vk <= 0x39; vk++) MAP[vk] = 'Digit' + String.fromCharCode(vk);
-  // F1-F12
-  for (let i = 1; i <= 12; i++) MAP[0x6f + i] = 'F' + i;
+  // F1-F24 (F1=0x70 … F24=0x87)
+  for (let i = 1; i <= 24; i++) MAP[0x6f + i] = 'F' + i;
+  // Phím media / âm lượng (extended keys)
+  MAP[0xad] = 'AudioVolumeMute'; MAP[0xae] = 'AudioVolumeDown'; MAP[0xaf] = 'AudioVolumeUp';
+  MAP[0xb0] = 'MediaTrackNext'; MAP[0xb1] = 'MediaTrackPrevious';
+  MAP[0xb2] = 'MediaStop'; MAP[0xb3] = 'MediaPlayPause';
+  // Phím ISO cạnh Shift trái (VK_OEM_102)
+  MAP[0xe2] = 'IntlBackslash';
   // Numpad 0-9 và toán tử
   for (let i = 0; i <= 9; i++) MAP[0x60 + i] = 'Numpad' + i;
   MAP[0x6a] = 'NumpadMultiply'; MAP[0x6b] = 'NumpadAdd';
@@ -39,6 +45,9 @@
   for (const vk in MAP) {
     if (Object.prototype.hasOwnProperty.call(MAP, vk)) REV[MAP[vk]] = Number(vk);
   }
+  // NumpadEnter chia sẻ VK_RETURN (0x0d) với Enter — không vào MAP (sẽ đè 0x0d->Enter),
+  // nhưng vẫn cần gửi được: thêm thẳng vào bảng ngược (phân biệt bằng cờ extended).
+  REV['NumpadEnter'] = 0x0d;
   exports.codeToVk = function codeToVk(code) {
     return Object.prototype.hasOwnProperty.call(REV, code) ? REV[code] : null;
   };
@@ -51,6 +60,8 @@
     'NumLock', 'PrintScreen', 'ContextMenu',
     'NumpadEnter', 'NumpadDivide',
     'MetaLeft', 'MetaRight', // phím Windows (⊞): extended key, cần cờ để mở Start
+    'AudioVolumeMute', 'AudioVolumeDown', 'AudioVolumeUp',
+    'MediaTrackNext', 'MediaTrackPrevious', 'MediaStop', 'MediaPlayPause',
   ]);
   exports.isExtendedCode = function isExtendedCode(code) {
     return EXTENDED.has(code);
