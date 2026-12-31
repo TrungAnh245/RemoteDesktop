@@ -71,6 +71,9 @@ test('isExtendedCode flags the Windows extended keys', () => {
   assert.strictEqual(isExtendedCode('Home'), true);
   assert.strictEqual(isExtendedCode('NumpadEnter'), true);
   assert.strictEqual(isExtendedCode('NumpadDivide'), true);
+  // Phím Windows (⊞) là extended key — thiếu cờ thì Start menu không bật.
+  assert.strictEqual(isExtendedCode('MetaLeft'), true);
+  assert.strictEqual(isExtendedCode('MetaRight'), true);
   // Không mở rộng.
   assert.strictEqual(isExtendedCode('KeyA'), false);
   assert.strictEqual(isExtendedCode('Enter'), false);

@@ -50,6 +50,7 @@
     'Insert', 'Delete', 'Home', 'End', 'PageUp', 'PageDown',
     'NumLock', 'PrintScreen', 'ContextMenu',
     'NumpadEnter', 'NumpadDivide',
+    'MetaLeft', 'MetaRight', // phím Windows (⊞): extended key, cần cờ để mở Start
   ]);
   exports.isExtendedCode = function isExtendedCode(code) {
     return EXTENDED.has(code);
