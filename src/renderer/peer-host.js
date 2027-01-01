@@ -9,6 +9,8 @@
   const L = global.Logger || { log() {}, warn() {}, err() {} }; // logger cấp module (wireLockForwarding dùng)
   let lockChannel = null;     // kênh 'lock' (viewer tạo) để gửi khung màn khoá
   let lockCbsWired = false;   // chỉ đăng ký callback preload một lần
+  let hostRecapture = null;   // hàm chụp lại màn hình (đặt trong startHost) — gọi khi mở khoá
+  let lastHostLocked = false; // theo dõi chuyển khoá->mở để chụp lại
   // Đăng ký nhận khung/trạng thái màn khoá từ agent SYSTEM (qua inject-process).
   function wireLockForwarding(meta) {
     if (lockCbsWired || !window.api || !window.api.onLockFrame) return;
@@ -27,6 +29,13 @@
       const m = global.__meta;
       L.log('lock', `host gửi trạng thái khoá=${locked ? 1 : 0} qua meta (${m ? 'ok' : 'CHƯA có meta!'})`);
       if (m) { try { m.send({ type: 'lock-status', locked }); } catch (_) {} }
+      // MỞ KHOÁ (true->false): capture WebRTC của host đóng băng ở secure desktop,
+      // KHÔNG tự hồi -> viewer thấy video đứng im. Chụp lại để video chạy tiếp (delay
+      // nhỏ chờ desktop thường dựng xong).
+      if (lastHostLocked && !locked && hostRecapture) {
+        setTimeout(() => { if (hostRecapture) hostRecapture('sau mở khoá'); }, 300);
+      }
+      lastHostLocked = locked;
     });
   }
 
@@ -121,6 +130,26 @@
         curBounds = sc.bounds;
       } catch (e) { /* giữ màn cũ nếu lỗi */ }
     }
+
+    // Chụp lại màn hình hiện tại + thay track (không renegotiate). Dùng khi mở khoá
+    // để hồi video đóng băng. Lỗi -> giữ track cũ (an toàn).
+    async function reacquireCapture(reason) {
+      try {
+        const ns = await captureScreen(captureFps, curId);
+        const nt = ns.getVideoTracks()[0];
+        nt.contentHint = 'motion';
+        if (videoSender) await videoSender.replaceTrack(nt);
+        try { stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+        stream = ns; track = nt;
+        settings = nt.getSettings();
+        hostW = settings.width || hostW;
+        hostH = settings.height || hostH;
+        L.log('host', `đã chụp lại màn hình (${reason}) — video chạy tiếp.`);
+      } catch (e) {
+        L.warn('host', `chụp lại màn hình lỗi (${reason}): ${e && e.message}`);
+      }
+    }
+    hostRecapture = reacquireCapture; // cho wireLockForwarding gọi khi mở khoá
 
     function setLock(event) {
       const want = LockPolicy.nextLock(lockOn, event);
