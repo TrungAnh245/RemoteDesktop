@@ -281,19 +281,28 @@ ipcMain.handle('update-finish', async () => {
 
 ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);
 
+// Khoá/mở di chuyển+đổi cỡ cửa sổ. Renderer gọi true khi có viewer vào điều khiển
+// (tránh modal-loop đóng băng main khi viewer kéo tiêu đề), false khi viewer ngắt.
+ipcMain.handle('set-window-lock', (_evt, locked) => {
+  try {
+    mainWindow.setMovable(!locked);
+    mainWindow.setResizable(!locked);
+    uiLog('win', locked ? 'đã khoá di chuyển/đổi cỡ cửa sổ (có viewer điều khiển).' : 'đã MỞ khoá di chuyển/đổi cỡ cửa sổ.');
+  } catch (_) {}
+  return { ok: true };
+});
+
 // Host renderer owns the WebRTC peer; main owns the socket server and input
 // injection. Renderer calls these to run signaling and to inject control.
 ipcMain.handle('host-start-signaling', async (_evt, ip) => {
   if (hostServer) hostServer.close();
   // Bơm chạy ở tiến trình riêng (dựng khi renderer load xong). Không tạo injector
   // trên main ở đây nữa — đường main chỉ là fallback, tạo lười khi cần.
-  // QUAN TRỌNG: host chia sẻ chính màn hình của nó, nên viewer có thể vô tình
-  // kéo thanh tiêu đề / đổi cỡ cửa sổ Remote Desktop này. Trên Windows việc đó
-  // đưa cửa sổ vào VÒNG LẶP MODAL (di chuyển/đổi cỡ) chạy ngay trên luồng main
-  // của Electron -> ĐÓNG BĂNG toàn bộ main (kể cả bơm chuột) cho tới khi thoát
-  // loop, rồi xả một tràng click cũ sai chỗ. Khoá di chuyển/đổi cỡ khi chia sẻ
-  // để không bao giờ vào modal loop đó.
-  try { mainWindow.setMovable(false); mainWindow.setResizable(false); uiLog('win', 'đã khoá di chuyển/đổi cỡ cửa sổ host khi chia sẻ (tránh đóng băng main).'); } catch (_) {}
+  // KHOÁ di chuyển/đổi cỡ cửa sổ chỉ khi CÓ viewer đang điều khiển (xem
+  // set-window-lock): viewer có thể vô tình kéo thanh tiêu đề / đổi cỡ cửa sổ này,
+  // đưa Windows vào VÒNG LẶP MODAL chạy trên luồng main -> đóng băng. App giờ TỰ
+  // chia sẻ ngay khi mở nên KHÔNG khoá ở đây (sẽ khoá cả khi dùng làm viewer); chỉ
+  // khoá khi renderer báo có kết nối điều khiển vào.
   // Bind MỌI interface (0.0.0.0) để viewer gõ bất kỳ địa chỉ nào của host
   // (Tailscale / LAN / Wi-Fi) đều tới được signaling. `ip` chỉ dùng để log/hiển thị.
   uiLog('signaling', `Host mở signaling server trên 0.0.0.0:${SIGNALING_PORT} (mọi interface; địa chỉ gợi ý ${ip})…`);

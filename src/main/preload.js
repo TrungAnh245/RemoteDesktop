@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Host signaling bridge
   hostStartSignaling: (ip) => ipcRenderer.invoke('host-start-signaling', ip),
+  setWindowLock: (locked) => ipcRenderer.invoke('set-window-lock', locked),
   hostSignalingOut: (msg) => ipcRenderer.send('host-signaling-out', msg),
   onSignalingIn: (cb) => ipcRenderer.on('signaling-in', (_e, msg) => cb(msg)),
   onSignalingError: (cb) => ipcRenderer.on('signaling-error', (_e, m) => cb(m)),

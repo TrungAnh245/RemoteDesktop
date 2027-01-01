@@ -208,7 +208,13 @@
         };
         pc.onconnectionstatechange = () => {
           L.log('host', `connectionState=${pc.connectionState}`);
+          // Khoá di chuyển/đổi cỡ cửa sổ CHỈ khi có viewer đang điều khiển (tránh
+          // modal-loop đóng băng); mở lại khi ngắt để dùng máy bình thường/làm viewer.
+          if (pc.connectionState === 'connected') {
+            try { window.api.setWindowLock(true); } catch (_) {}
+          }
           if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
+            try { window.api.setWindowLock(false); } catch (_) {}
             setStatus('Máy điều khiển đã ngắt. Vẫn đang chia sẻ, chờ kết nối mới…');
             setLock({ type: 'connect-close' }); // auto-nhả khoá khi mất kết nối
             ClipboardSync.stop();
