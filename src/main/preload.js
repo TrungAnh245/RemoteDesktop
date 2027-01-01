@@ -27,7 +27,9 @@ contextBridge.exposeInMainWorld('api', {
   appVersion: () => ipcRenderer.invoke('app-version'),
   updateCheck: () => ipcRenderer.invoke('update-check'),
   updateApply: (summary) => ipcRenderer.invoke('update-apply', summary),
+  updateFinish: () => ipcRenderer.invoke('update-finish'),
   onUpdateAvailable: (cb) => ipcRenderer.on('update-available', (_e, r) => cb(r)),
+  onUpdatePending: (cb) => ipcRenderer.on('update-pending', () => cb()),
   onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (_e, p) => cb(p)),
 
   captureScreenSource: () => ipcRenderer.invoke('capture-screen-source'),

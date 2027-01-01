@@ -196,6 +196,12 @@ function createWindow() {
   // Tự kiểm tra bản mới lúc mở app (không chặn UI). Kết quả đẩy xuống renderer
   // để hiện banner "Có bản mới". Lỗi mạng thì im lặng.
   mainWindow.webContents.on('did-finish-load', () => {
+    // Bản tải dở từ lần trước (tráo chưa xong) -> mời hoàn tất.
+    try {
+      if (updater.hasPendingUpdate() && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('update-pending');
+      }
+    } catch (_) {}
     updater.checkForUpdate()
       .then((r) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update-available', r); })
       .catch(() => {});
@@ -252,14 +258,25 @@ ipcMain.handle('update-apply', async (_e, summary) => {
         mainWindow.webContents.send('update-progress', { got, total });
       }
     });
-    uiLog('update', 'Đã tải xong bản mới, đang khởi động lại để cập nhật…');
+    uiLog('update', 'Đã tải xong bản mới, đang thoát để tráo file rồi tự mở lại…');
     isQuitting = true;
-    setTimeout(() => app.quit(), 400); // để renderer kịp hiện thông báo
+    setTimeout(() => app.exit(0), 600); // thoát hẳn (không về khay) để giải phóng app.asar
     return { ok: true };
   } catch (e) {
     uiLog('update', `Cập nhật lỗi: ${e && e.message}`, 'err');
     return { ok: false, error: String(e && e.message || e) };
   }
+});
+
+// Hoàn tất bản đã tải dở (nút dự phòng khi lần tráo trước không xong).
+ipcMain.handle('update-finish', async () => {
+  try {
+    updater.finishPendingUpdate();
+    uiLog('update', 'Hoàn tất cập nhật: thoát để tráo file rồi tự mở lại…');
+    isQuitting = true;
+    setTimeout(() => app.exit(0), 600);
+    return { ok: true };
+  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 });
 
 ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);

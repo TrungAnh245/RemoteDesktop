@@ -89,26 +89,65 @@ async function checkForUpdate() {
   return { available: true, current, latest: s.version, ...s };
 }
 
-// PowerShell that waits for every "Remote Desktop.exe" to exit, swaps the asar,
-// and relaunches elevated (to keep SYSTEM injection working).
-function buildSwapScript(pendingPath, asarPath, exePath) {
+function asarPath() { return path.join(process.resourcesPath, 'app.asar'); }
+function pendingPath() { return path.join(process.resourcesPath, 'app.asar.pending'); }
+
+// True if a downloaded-but-not-applied update is waiting (valid asar header).
+function hasPendingUpdate() {
+  try {
+    const p = pendingPath();
+    if (!fs.existsSync(p)) return false;
+    const head = fs.readFileSync(p).slice(0, 8);
+    return head.length === 8 && head[0] !== 0x3c; // not an HTML/JSON error page
+  } catch (_) { return false; }
+}
+
+// PowerShell helper: wait for THIS app (by pid) + any "Remote Desktop" straggler
+// to exit, then retry Move-Item until the asar is free (it's memory-mapped while
+// running, released a moment after exit), log the outcome, and relaunch elevated.
+function buildSwapScript(pending, asar, exePath, waitPid) {
+  const log = '$env:TEMP + "\\rd-update-log.txt"';
   return [
     '$ErrorActionPreference = "SilentlyContinue"',
-    '$deadline = (Get-Date).AddSeconds(40)',
-    'while ((Get-Process -Name "Remote Desktop") -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }',
-    'Start-Sleep -Milliseconds 700',
-    `Move-Item -Force -LiteralPath '${pendingPath}' -Destination '${asarPath}'`,
+    `$log = ${log}`,
+    'function L($m){ Add-Content -LiteralPath $log -Value ((Get-Date).ToString("HH:mm:ss") + " " + $m) }',
+    `L "swap start pid=${waitPid}"`,
+    // chờ đúng tiến trình cũ thoát
+    `try { Wait-Process -Id ${waitPid} -Timeout 45 } catch {}`,
+    // chờ nốt mọi tiến trình "Remote Desktop" còn giữ file (renderer/gpu)
+    '$d = (Get-Date).AddSeconds(20)',
+    'while ((Get-Process -Name "Remote Desktop") -and (Get-Date) -lt $d) { Start-Sleep -Milliseconds 300 }',
+    'Start-Sleep -Milliseconds 800',
+    // thử Move nhiều lần đến khi được (file vừa được giải phóng khỏi memory-map)
+    '$ok = $false',
+    'for ($i=0; $i -lt 60 -and -not $ok; $i++) {',
+    `  try { Move-Item -Force -LiteralPath '${pending}' -Destination '${asar}' -ErrorAction Stop; $ok = $true }`,
+    '  catch { Start-Sleep -Milliseconds 500 }',
+    '}',
+    'L ("swap ok=" + $ok)',
+    // mở lại (elevated để giữ bơm SYSTEM). Helper vốn đã elevated -> không hỏi UAC.
     `Start-Process -FilePath '${exePath}' -Verb RunAs`,
+    'L "relaunched"',
   ].join('\r\n');
+}
+
+// Viết script ra đĩa và chạy TÁCH HẲN qua `cmd start` để nó sống sót khi app thoát.
+function spawnSwap(pending, waitPid) {
+  const scriptPath = path.join(os.tmpdir(), `rd-swap-${Date.now()}.ps1`);
+  fs.writeFileSync(scriptPath, buildSwapScript(pending, asarPath(), process.execPath, waitPid), 'utf8');
+  const child = spawn('cmd.exe',
+    ['/c', 'start', '', '/min', 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+      '-WindowStyle', 'Hidden', '-File', scriptPath],
+    { detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
+  return scriptPath;
 }
 
 // Download + verify + stage + spawn the detached swap helper. Resolves once the
 // helper is launched; the caller must then hard-quit the app so the swap can run.
 async function applyUpdate(summary, onProgress) {
   if (!app.isPackaged) throw new Error('Tự cập nhật chỉ chạy trên bản đóng gói.');
-  const resDir = process.resourcesPath;
-  const asarPath = path.join(resDir, 'app.asar');
-  const pending = path.join(resDir, 'app.asar.pending');
+  const pending = pendingPath();
   try { if (fs.existsSync(pending)) fs.unlinkSync(pending); } catch (_) {}
 
   const sha = await httpsDownload(summary.asarUrl, pending, onProgress);
@@ -130,15 +169,19 @@ async function applyUpdate(summary, onProgress) {
     throw new Error('File tải về không phải asar hợp lệ.');
   }
 
-  const exePath = process.execPath;
-  const scriptPath = path.join(os.tmpdir(), `rd-swap-${Date.now()}.ps1`);
-  fs.writeFileSync(scriptPath, buildSwapScript(pending, asarPath, exePath), 'utf8');
-
-  const child = spawn('powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
-    { detached: true, stdio: 'ignore' });
-  child.unref();
+  spawnSwap(pending, process.pid);
   return { staged: true, sha };
 }
 
-module.exports = { checkForUpdate, applyUpdate, buildSwapScript, REPO };
+// Hoàn tất một bản đã tải dở (app.asar.pending còn đó) — dùng khi lần tráo trước
+// không xong. Không tải lại, chỉ dựng helper tráo rồi thoát.
+function finishPendingUpdate() {
+  if (!hasPendingUpdate()) throw new Error('Không có bản tải dở để hoàn tất.');
+  spawnSwap(pendingPath(), process.pid);
+  return { staged: true };
+}
+
+module.exports = {
+  checkForUpdate, applyUpdate, finishPendingUpdate, hasPendingUpdate,
+  buildSwapScript, REPO,
+};

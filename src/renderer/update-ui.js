@@ -33,10 +33,25 @@
     btnNow.disabled = true;
     text.textContent = `Đang tải bản v${current.latest}… 0%`;
     window.api.updateApply(current).then((res) => {
-      if (res && res.ok) text.textContent = 'Đã tải xong — đang khởi động lại để cập nhật…';
+      if (res && res.ok) text.textContent = 'Đã tải xong — app sẽ TỰ mở lại sau vài giây, đừng mở tay.';
       else { text.textContent = 'Cập nhật lỗi: ' + (res && res.error || 'không rõ'); btnNow.disabled = false; }
     }).catch((e) => { text.textContent = 'Cập nhật lỗi: ' + (e && e.message || e); btnNow.disabled = false; });
   }
+
+  // Bản đã tải dở từ lần trước — mời hoàn tất (tráo file rồi tự mở lại).
+  window.api.onUpdatePending(() => {
+    banner.style.display = 'flex';
+    text.textContent = 'Có bản đã tải nhưng chưa cài xong.';
+    btnNow.textContent = 'Hoàn tất cập nhật';
+    btnNow.disabled = false;
+    btnNow.onclick = () => {
+      btnNow.disabled = true;
+      text.textContent = 'Đang cài — app sẽ TỰ mở lại sau vài giây, đừng mở tay.';
+      window.api.updateFinish().then((res) => {
+        if (!(res && res.ok)) { text.textContent = 'Lỗi: ' + (res && res.error || 'không rõ'); btnNow.disabled = false; }
+      });
+    };
+  });
 
   window.api.onUpdateProgress((p) => {
     if (!p || !p.total) return;
