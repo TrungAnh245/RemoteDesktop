@@ -17,7 +17,10 @@ NOTES="${2:-Cập nhật}"
 if [ -z "$VER" ]; then echo "Thiếu version. Dùng: scripts/publish-release.sh 0.1.1 \"ghi chú\""; exit 1; fi
 if ! echo "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "Version phải dạng X.Y.Z"; exit 1; fi
 
-ASAR="$ROOT/dist/win-unpacked/resources/app.asar"
+# Đường dẫn tương đối (cwd = gốc repo) để node -e đọc đúng trên Git Bash/Windows.
+ASAR_REL="dist/win-unpacked/resources/app.asar"
+MAN_REL="dist/manifest.json"
+ASAR="$ROOT/$ASAR_REL"
 
 echo "== 1) bump package.json -> $VER =="
 node -e "const f='package.json';const p=require('./'+f);p.version='$VER';require('fs').writeFileSync(f,JSON.stringify(p,null,2)+'\n')"
@@ -27,12 +30,12 @@ bash scripts/rebuild-app.sh >/dev/null
 test -f "$ASAR" || { echo "Không thấy app.asar sau repack"; exit 1; }
 
 echo "== 3) sha256 app.asar =="
-SHA="$(node -e "const c=require('crypto'),fs=require('fs');console.log(c.createHash('sha256').update(fs.readFileSync('$ASAR')).digest('hex'))")"
+SHA="$(node -e "const c=require('crypto'),fs=require('fs');console.log(c.createHash('sha256').update(fs.readFileSync('$ASAR_REL')).digest('hex'))")"
 echo "   sha256=$SHA"
 
 echo "== 4) manifest.json =="
-MAN="$ROOT/dist/manifest.json"
-node -e "require('fs').writeFileSync('$MAN', JSON.stringify({version:'$VER',asarSha256:'$SHA',notes:process.argv[1]},null,2))" "$NOTES"
+MAN="$ROOT/$MAN_REL"
+node -e "require('fs').writeFileSync('$MAN_REL', JSON.stringify({version:'$VER',asarSha256:'$SHA',notes:process.argv[1]},null,2))" "$NOTES"
 cat "$MAN"
 
 echo "== 5) commit + push (tác giả TrungAnh245) =="
@@ -54,8 +57,9 @@ AUTH="Authorization: token $TOKEN"
 API="https://api.github.com/repos/$REPO"
 
 echo "== 6) tạo GitHub release v$VER =="
-BODY="$(node -e "console.log(JSON.stringify({tag_name:'v'+process.argv[1],name:'v'+process.argv[1],body:process.argv[2],target_commitish:'main'}))" "$VER" "$NOTES")"
-RESP="$(curl -sS -H "$AUTH" -H "Accept: application/vnd.github+json" -X POST "$API/releases" -d "$BODY")"
+BODYF="dist/release-body.json"
+node -e "require('fs').writeFileSync('$BODYF', JSON.stringify({tag_name:'v'+process.argv[1],name:'v'+process.argv[1],body:process.argv[2],target_commitish:process.argv[3]}))" "$VER" "$NOTES" "$(git rev-parse --abbrev-ref HEAD)"
+RESP="$(curl -sS -H "$AUTH" -H "Accept: application/vnd.github+json" -X POST "$API/releases" --data-binary @"$ROOT/$BODYF")"
 RID="$(echo "$RESP" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).id||'')}catch(e){console.log('')}})")"
 if [ -z "$RID" ]; then echo "Tạo release lỗi: $RESP"; exit 1; fi
 echo "   release id=$RID"
