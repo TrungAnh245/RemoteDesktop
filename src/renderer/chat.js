@@ -50,8 +50,13 @@
   }
 
   function chatBtn() {
-    // Nút Chat trên thanh công cụ (ưu tiên), fallback nút nổi cũ nếu có.
-    return document.getElementById('vbChatBtn') || document.getElementById('btnChat');
+    // Viewer dùng nút trên thanh công cụ (vbChatBtn); host dùng nút nổi (btnChat).
+    // Chọn nút ĐANG HIỂN THỊ để badge tin chưa đọc hiện đúng chỗ.
+    const vb = document.getElementById('vbChatBtn');
+    const fl = document.getElementById('btnChat');
+    if (vb && vb.offsetParent !== null) return vb;
+    if (fl && fl.offsetParent !== null) return fl;
+    return vb || fl;
   }
 
   function bumpBadge() {

@@ -132,7 +132,8 @@
       showStage();
       if (global.ViewerToolbar) global.ViewerToolbar.show();
       ClipboardSync.start();
-      const cb = document.getElementById('btnChat'); if (cb) cb.style.display = 'block';
+      // KHÔNG hiện nút Chat nổi ở viewer — đã có 💬 Chat trên thanh công cụ; nút nổi
+      // chỉ dùng cho HOST (host không có thanh công cụ). Tránh nút nổi che màn host.
       setStatus(`Đang điều khiển ${hostIp}.`);
     };
     pc.onicecandidate = (ev) => {
