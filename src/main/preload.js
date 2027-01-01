@@ -15,6 +15,21 @@ contextBridge.exposeInMainWorld('api', {
   getTailscaleIp: () => ipcRenderer.invoke('get-tailscale-ip'),
   getConnectableIps: () => ipcRenderer.invoke('get-connectable-ips'),
   getSignalingPort: () => ipcRenderer.invoke('get-signaling-port'),
+
+  // Sổ địa chỉ host (lịch sử) — trả về danh sách đã sắp theo lần dùng gần nhất
+  addressBook: {
+    get: () => ipcRenderer.invoke('address-book-get'),
+    add: (address, name) => ipcRenderer.invoke('address-book-add', address, name),
+    remove: (address) => ipcRenderer.invoke('address-book-remove', address),
+    rename: (address, name) => ipcRenderer.invoke('address-book-rename', address, name),
+  },
+  // Tự cập nhật
+  appVersion: () => ipcRenderer.invoke('app-version'),
+  updateCheck: () => ipcRenderer.invoke('update-check'),
+  updateApply: (summary) => ipcRenderer.invoke('update-apply', summary),
+  onUpdateAvailable: (cb) => ipcRenderer.on('update-available', (_e, r) => cb(r)),
+  onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (_e, p) => cb(p)),
+
   captureScreenSource: () => ipcRenderer.invoke('capture-screen-source'),
   listScreens: () => ipcRenderer.invoke('list-screens'),
   setCaptureSource: (id) => ipcRenderer.invoke('set-capture-source', id),

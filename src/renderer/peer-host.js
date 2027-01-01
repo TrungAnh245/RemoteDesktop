@@ -224,7 +224,8 @@
             try { evt = Protocol.decodeControl(m.data); }
             catch (e) { L.err('ctrl', `decode lỗi: ${e && e.message}`); return; }
             // buffered>0 = data channel đang nghẽn (gói dồn chưa xử lý kịp).
-            if (evt.t !== 'mm') L.log('ctrl', `host nhận #${ctrlRecvSeq} ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (buf=${ch.bufferedAmount})`);
+            if (evt.t === 'scroll') L.log('ctrl', `host nhận #${ctrlRecvSeq} scroll dy=${evt.dy} dx=${evt.dx}`);
+            else if (evt.t !== 'mm') L.log('ctrl', `host nhận #${ctrlRecvSeq} ${evt.t} ${evt.button || evt.code || ''} down=${evt.down} (buf=${ch.bufferedAmount})`);
             else if (ctrlRecvSeq % 120 === 0) L.log('ctrl', `host nhận #${ctrlRecvSeq} mm (${evt.x | 0},${evt.y | 0}) buf=${ch.bufferedAmount}`);
             window.api.injectControl(evt, hostW, hostH, curBounds);
           };

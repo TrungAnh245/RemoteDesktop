@@ -140,6 +140,11 @@
 </head>
 <body>
   <div id="picker">
+    <div id="updateBanner" style="display:none; margin:0 0 14px; padding:10px 14px; border-radius:8px; background:#1e3a5f; border:1px solid #2b6cb0; color:#e6f1ff; font-size:14px; align-items:center; gap:12px;">
+      <span id="updateText" style="flex:1;"></span>
+      <button id="btnUpdateNow" type="button" style="white-space:nowrap;">Cập nhật ngay</button>
+      <button id="btnUpdateLater" type="button" title="Để sau" style="background:transparent; border:none; color:#9fc3e8; cursor:pointer; font-size:18px; line-height:1;">✕</button>
+    </div>
     <h1>Remote Desktop</h1>
     <div class="cards">
       <div class="card">
@@ -151,9 +156,16 @@
       <div class="card">
         <h2>Kết nối tới… (Viewer)</h2>
         <p>Để điều khiển một máy khác. Gõ địa chỉ Tailscale (100.x.x.x) của máy đó.</p>
-        <input id="hostIp" placeholder="100.101.102.103" />
+        <input id="hostIp" placeholder="100.101.102.103 hoặc tên Tailscale" list="hostIpList" autocomplete="off" />
+        <datalist id="hostIpList"></datalist>
         <button id="btnViewer">Kết nối</button>
+        <div id="addrBook" style="margin-top:10px; display:flex; flex-direction:column; gap:4px;"></div>
       </div>
+    </div>
+    <div id="pickerFooter" style="margin-top:18px; display:flex; align-items:center; justify-content:center; gap:10px; color:#8aa; font-size:12px;">
+      <span id="appVersionLbl">v…</span>
+      <button id="btnCheckUpdate" type="button" style="font-size:12px; padding:3px 10px;">Kiểm tra cập nhật</button>
+      <span id="updateHint"></span>
     </div>
   </div>
 
@@ -251,6 +263,7 @@
   <script src="../shared/clip-sync.js"></script>
   <script src="../shared/display-map.js"></script>
   <script src="../shared/chat-msg.js"></script>
+  <script src="../shared/address-book.js"></script>
   <script src="./meta-channel.js"></script>
   <script src="./file-transfer.js"></script>
   <script src="./clipboard-sync.js"></script>
@@ -264,5 +277,6 @@
   <script src="./peer-host.js"></script>
   <script src="./peer-viewer.js"></script>
   <script src="./role-picker.js"></script>
+  <script src="./update-ui.js"></script>
 </body>
 </html>

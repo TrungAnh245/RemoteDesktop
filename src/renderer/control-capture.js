@@ -42,7 +42,7 @@
     };
     const onDown = (e) => { e.preventDefault(); send({ t: 'mb', button: DOM_BUTTON[e.button] || 'left', down: true }); };
     const onUp = (e) => { e.preventDefault(); send({ t: 'mb', button: DOM_BUTTON[e.button] || 'left', down: false }); };
-    const onWheel = (e) => { e.preventDefault(); send({ t: 'scroll', dx: scrollSteps(e.deltaX), dy: scrollSteps(e.deltaY) }); };
+    const onWheel = (e) => { e.preventDefault(); send({ t: 'scroll', dx: scrollSteps(e.deltaX), dy: scrollSteps(e.deltaY), ry: e.deltaY, rm: e.deltaMode }); };
     const onContext = (e) => e.preventDefault();
 
     video.addEventListener('mousemove', onMove);

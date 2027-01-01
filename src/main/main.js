@@ -11,6 +11,8 @@ const { createInjector } = require('./input-injector');
 const { loadHook } = require('./native-hook');
 const fileReceiver = require('./file-receiver');
 const clipboardWatch = require('./clipboard-watch');
+const AddressBook = require('../shared/address-book');
+const updater = require('./updater');
 const fs = require('fs');
 
 const SIGNALING_PORT = 47800;
@@ -185,6 +187,14 @@ function createWindow() {
   // sàng (preload đã đăng ký nhận 'inject-port'). Chỉ dựng một lần.
   mainWindow.webContents.on('did-finish-load', setupInjectProcess);
 
+  // Tự kiểm tra bản mới lúc mở app (không chặn UI). Kết quả đẩy xuống renderer
+  // để hiện banner "Có bản mới". Lỗi mạng thì im lặng.
+  mainWindow.webContents.on('did-finish-load', () => {
+    updater.checkForUpdate()
+      .then((r) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update-available', r); })
+      .catch(() => {});
+  });
+
   // getDisplayMedia (chụp không-cursor) cần handler cấp nguồn; không hiện picker.
   // Thêm vào đây không ảnh hưởng getUserMedia legacy đang dùng cho capture thường.
   try {
@@ -204,6 +214,47 @@ ipcMain.handle('get-tailscale-ip', () => findTailscaleIp());
 
 // Mọi địa chỉ IPv4 kết nối được (host bind trên mọi interface) — Tailscale trước.
 ipcMain.handle('get-connectable-ips', () => listConnectableIps());
+
+// ---- Sổ địa chỉ host (lịch sử) — lưu JSON ở userData, logic ở shared/address-book ----
+function abFile() { return path.join(app.getPath('userData'), 'address-book.json'); }
+function abLoad() {
+  try {
+    const raw = fs.readFileSync(abFile(), 'utf8');
+    const data = JSON.parse(raw);
+    return Array.isArray(data.entries) ? data.entries : [];
+  } catch (_) { return []; } // thiếu file / JSON hỏng -> coi như rỗng
+}
+function abSave(entries) {
+  try { fs.writeFileSync(abFile(), JSON.stringify({ entries }, null, 2), 'utf8'); } catch (_) {}
+  return AddressBook.sortByRecent(entries);
+}
+ipcMain.handle('address-book-get', () => AddressBook.sortByRecent(abLoad()));
+ipcMain.handle('address-book-add', (_e, address, name) => abSave(AddressBook.addEntry(abLoad(), address, name)));
+ipcMain.handle('address-book-remove', (_e, address) => abSave(AddressBook.removeEntry(abLoad(), address)));
+ipcMain.handle('address-book-rename', (_e, address, name) => abSave(AddressBook.renameEntry(abLoad(), address, name)));
+
+// ---- Tự cập nhật (GitHub Releases) ----
+ipcMain.handle('app-version', () => app.getVersion());
+ipcMain.handle('update-check', async () => {
+  try { return await updater.checkForUpdate(); }
+  catch (e) { return { available: false, error: String(e && e.message || e) }; }
+});
+ipcMain.handle('update-apply', async (_e, summary) => {
+  try {
+    await updater.applyUpdate(summary, (got, total) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('update-progress', { got, total });
+      }
+    });
+    uiLog('update', 'Đã tải xong bản mới, đang khởi động lại để cập nhật…');
+    isQuitting = true;
+    setTimeout(() => app.quit(), 400); // để renderer kịp hiện thông báo
+    return { ok: true };
+  } catch (e) {
+    uiLog('update', `Cập nhật lỗi: ${e && e.message}`, 'err');
+    return { ok: false, error: String(e && e.message || e) };
+  }
+});
 
 ipcMain.handle('get-signaling-port', () => SIGNALING_PORT);
 
