@@ -5,25 +5,27 @@
   const statusEl = document.getElementById('status');
   const pickerEl = document.getElementById('picker');
   const stageEl = document.getElementById('stage');
-  const hostActiveEl = document.getElementById('hostActive');
+  const hostShareStatusEl = document.getElementById('hostShareStatus');
 
   function setStatus(text) { statusEl.textContent = text; }
-  function showStage() { pickerEl.style.display = 'none'; hostActiveEl.style.display = 'none'; stageEl.style.display = 'block'; }
-  function showHostActive(info) {
-    pickerEl.style.display = 'none'; stageEl.style.display = 'none';
-    hostActiveEl.style.display = 'flex';
-    if (info) document.getElementById('hostInfo').textContent = info;
-  }
-  function showPicker() { stageEl.style.display = 'none'; hostActiveEl.style.display = 'none'; pickerEl.style.display = 'flex'; }
+  // Host TỰ chia sẻ ngay khi mở app: trạng thái host hiện ngay trong thẻ Host của
+  // màn picker (không còn màn "hostActive" riêng). Viewer vẫn dùng thẻ Kết nối bên
+  // cạnh để điều khiển máy khác — host vẫn chia sẻ nền, hai việc chạy song song.
+  function setHostStatus(text) { if (hostShareStatusEl && text) hostShareStatusEl.textContent = text; }
+  function showStage() { pickerEl.style.display = 'none'; stageEl.style.display = 'block'; }
+  function showPicker() { stageEl.style.display = 'none'; pickerEl.style.display = 'flex'; }
 
-  // Hiển thị MỌI địa chỉ kết nối được (host mở trên mọi interface): Tailscale
-  // trước, rồi LAN. Viewer có thể dùng bất kỳ địa chỉ nào trong danh sách.
-  (async () => {
+  // Lấy địa chỉ + TỰ BẬT chia sẻ (host) ngay khi mở app. Host mở trên mọi
+  // interface nên chỉ cần có IPv4 bất kỳ. Không cần nút "Bắt đầu chia sẻ".
+  let hostStarted = false;
+  async function autoStartHost() {
+    if (hostStarted) return;
     const el = document.getElementById('myip');
     let list = [];
     try { list = (await window.api.getConnectableIps()) || []; } catch (_) {}
     if (!list.length) {
       el.textContent = 'Không tìm thấy địa chỉ IPv4 — kiểm tra mạng/Tailscale rồi mở lại.';
+      setHostStatus('⚠ Chưa chia sẻ được: không có địa chỉ IPv4.');
       return;
     }
     const ts = list.filter((x) => x.kind === 'tailscale').map((x) => x.address);
@@ -32,18 +34,11 @@
     if (ts.length) lines.push(`Tailscale (khuyến nghị): ${ts.join(', ')}`);
     if (lan.length) lines.push(`LAN/khác: ${lan.join(', ')}`);
     el.textContent = `Viewer gõ một trong các địa chỉ này — ${lines.join('  •  ')}`;
-  })();
 
-  document.getElementById('btnHost').addEventListener('click', async () => {
-    // Host mở trên mọi interface — không cần Tailscale. Lấy địa chỉ gợi ý để hiển
-    // thị (Tailscale trước, else LAN); nếu không có IPv4 nào thì mới báo lỗi.
-    let list = [];
-    try { list = (await window.api.getConnectableIps()) || []; } catch (_) {}
-    const ip = list.length ? list[0].address : null;
-    if (!ip) { setStatus('Lỗi: không tìm thấy địa chỉ IPv4 nào. Kiểm tra mạng/Tailscale.'); return; }
-    const all = list.map((x) => x.address).join(' / ');
-    showHostActive(`Chờ máy điều khiển kết nối — địa chỉ: ${all}…`);
-    startHostPeer({ setStatus: (t) => { setStatus(t); showHostActive(t); }, showPicker, ip });
+    hostStarted = true;
+    const ip = list[0].address;
+    setHostStatus('🟢 Đang chia sẻ — chờ máy điều khiển kết nối…');
+    startHostPeer({ setStatus: (t) => { setStatus(t); setHostStatus(t); }, showPicker, ip });
     // Cảnh báo nếu chưa chạy quyền Admin (UIPI: không điều khiển được VMware…).
     if (window.api.isElevated) {
       window.api.isElevated().then((elev) => {
@@ -51,7 +46,8 @@
         if (warn) warn.style.display = elev ? 'none' : 'block';
       }).catch(() => {});
     }
-  });
+  }
+  autoStartHost();
 
   const relaunchBtn = document.getElementById('btnRelaunchAdmin');
   if (relaunchBtn) relaunchBtn.addEventListener('click', () => {

@@ -155,9 +155,23 @@
     <div class="cards">
       <div class="card">
         <h2>Chia sẻ màn hình (Host)</h2>
-        <p>Để máy này được điều khiển từ máy khác. Chia sẻ địa chỉ Tailscale bên dưới cho máy điều khiển.</p>
-        <button id="btnHost">Bắt đầu chia sẻ</button>
-        <div id="myip">Địa chỉ Tailscale: đang tìm…</div>
+        <p id="hostShareStatus" style="color:#7fd18a;font-weight:600;">⏳ Đang bật chia sẻ…</p>
+        <p style="font-size:13px;color:#9aa4bd;">Máy này TỰ chia sẻ ngay khi mở app. Đưa địa chỉ bên dưới cho máy điều khiển.</p>
+        <div id="myip">Địa chỉ: đang tìm…</div>
+        <p id="lockHint" style="display:none;color:#f5a97f;margin-top:10px;">
+          🔒 Bàn phím/chuột máy này đang bị khoá bởi máy điều khiển. Nhấn
+          <b>Ctrl+Alt+Del</b> để lấy lại quyền.
+        </p>
+        <div id="adminWarn" style="display:none;margin-top:10px;background:#3a2a1a;border:1px solid #7a5a2a;border-radius:10px;padding:12px 14px;color:#f5c177;font-size:13px;">
+          ⚠ <b>Chưa chạy quyền Admin.</b> Không điều khiển được app quyền cao
+          (VMware, Task Manager, UAC, màn khoá) — chuột/phím vào đó bị Windows chặn.
+          <div style="margin-top:10px">
+            <button id="btnRelaunchAdmin" style="background:#c98a2a;border:none;color:#1a1200;font-weight:600;padding:8px 14px;border-radius:8px;cursor:pointer">
+              Khởi động lại bằng quyền Admin
+            </button>
+          </div>
+        </div>
+        <button id="btnStopHost" style="margin-top:12px;background:transparent;border:1px solid #3a3f52;color:#9aa4bd;padding:6px 12px;border-radius:8px;cursor:pointer;font-size:12px;">↻ Khởi động lại chia sẻ</button>
       </div>
       <div class="card">
         <h2>Kết nối tới… (Viewer)</h2>
@@ -222,25 +236,6 @@
     <div id="toolbarHandle" title="Mở thanh công cụ">☰</div>
     <video id="remoteVideo" autoplay playsinline></video>
     <canvas id="lockCanvas"></canvas>
-  </div>
-
-  <div id="hostActive">
-    <h1>Đang chia sẻ màn hình</h1>
-    <p id="hostInfo">Chờ máy điều khiển kết nối…</p>
-    <p id="lockHint" style="display:none;color:#f5a97f;max-width:460px">
-      🔒 Bàn phím/chuột máy này đang bị khoá bởi máy điều khiển. Nhấn
-      <b>Ctrl+Alt+Del</b> để lấy lại quyền.
-    </p>
-    <div id="adminWarn" style="display:none;max-width:520px;background:#3a2a1a;border:1px solid #7a5a2a;border-radius:10px;padding:14px 16px;color:#f5c177;">
-      ⚠ <b>Chưa chạy quyền Admin.</b> Không điều khiển được các app quyền cao
-      (VMware, Task Manager, hộp thoại UAC) — chuột/phím vào đó sẽ bị Windows chặn.
-      <div style="margin-top:10px">
-        <button id="btnRelaunchAdmin" style="background:#c98a2a;border:none;color:#1a1200;font-weight:600;padding:9px 16px;border-radius:8px;cursor:pointer">
-          Khởi động lại bằng quyền Admin
-        </button>
-      </div>
-    </div>
-    <button id="btnStopHost">Dừng chia sẻ</button>
   </div>
 
   <button id="btnChat" type="button" style="display:none">💬 Chat</button>
