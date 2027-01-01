@@ -49,10 +49,15 @@
     inputEl.value = '';
   }
 
+  function chatBtn() {
+    // Nút Chat trên thanh công cụ (ưu tiên), fallback nút nổi cũ nếu có.
+    return document.getElementById('vbChatBtn') || document.getElementById('btnChat');
+  }
+
   function bumpBadge() {
     if (boxEl && boxEl.classList.contains('open')) return;
     unread += 1;
-    const b = document.getElementById('btnChat');
+    const b = chatBtn();
     if (b) b.textContent = `💬 Chat (${unread})`;
   }
 
@@ -61,7 +66,7 @@
     boxEl.classList.toggle('open');
     if (boxEl.classList.contains('open')) {
       unread = 0;
-      const b = document.getElementById('btnChat'); if (b) b.textContent = '💬 Chat';
+      const b = chatBtn(); if (b) b.textContent = '💬 Chat';
       inputEl.focus();
     }
   }
@@ -75,6 +80,7 @@
     if (listEl) listEl.innerHTML = '';
     unread = 0;
     if (boxEl) boxEl.classList.remove('open');
+    const b = chatBtn(); if (b) b.textContent = '💬 Chat';
   }
 
   global.Chat = { wireMeta, toggleOpen, reset };
