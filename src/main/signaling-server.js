@@ -30,17 +30,21 @@ function startSignalingServer(ip, port, { onMessage, onError } = {}) {
     // lời và answer đi nhầm socket. client chỉ gán theo ws vừa gửi message (bên dưới),
     // vì reply (answer/candidate) luôn đến SAU khi nhận offer/candidate.
     ws.on('message', (raw) => {
-      // QUAN TRỌNG: định tuyến reply (answer/candidate) về ws ĐANG ĐÀM PHÁN — tức
-      // ws vừa gửi message — chứ không phải ws kết nối sau cùng. Viewer có thể bấm
-      // Kết nối nhiều lần / còn ws cũ; nếu một ws nối sau rồi im lặng mà chiếm
-      // 'client' thì answer đi nhầm socket, viewer thật kẹt ở 'checking' (không bao
-      // giờ nhận answer). Gán client theo ws gửi offer/candidate để luôn trả đúng chỗ.
-      client = ws;
       let msg;
       try {
         msg = JSON.parse(raw.toString());
       } catch {
         return; // bỏ qua gói hỏng
+      }
+      // QUAN TRỌNG: định tuyến reply (answer/candidate) về ws ĐANG ĐÀM PHÁN. Ghim
+      // 'client' theo ws gửi OFFER — tức thời điểm một phiên đàm phán bắt đầu — chứ
+      // KHÔNG theo mọi message. Lý do: khi viewer kết nối lại, session cũ có thể chưa
+      // đóng hẳn và vẫn trickle candidate (ws zombie); nếu candidate đó làm lệch
+      // 'client' sang ws cũ thì answer của viewer MỚI đi nhầm socket -> viewer mới kẹt
+      // 'checking', remote=0. Chỉ offer mới đổi client; candidate/gói khác không đổi.
+      // Ngoại lệ an toàn: nếu chưa có client hoặc client đã đóng, nhận ws hiện tại.
+      if (msg.kind === 'offer' || !client || client.readyState !== client.OPEN) {
+        client = ws;
       }
       if (onMessage) onMessage(msg);
     });

@@ -129,6 +129,45 @@ test('answer đi tới ws đang đàm phán (đã gửi offer), không phải ws
   server.close();
 });
 
+test('candidate của ws cũ (zombie) không cướp kênh trả lời của viewer mới', async () => {
+  // Tái hiện lỗi "kết nối lại -> remote=0": viewer cũ A chưa đóng hẳn vẫn trickle
+  // candidate; viewer mới B gửi offer. Answer/candidate của host PHẢI về B (ws gửi
+  // offer mới nhất), không bị candidate của A làm lệch client sang A.
+  const seen = [];
+  const server = startSignalingServer(HOST, 0, { onMessage: (m) => seen.push(m) });
+  const port = await server.ready;
+
+  const a = new WebSocket(`ws://${HOST}:${port}`);
+  await once(a, 'open');
+  a.on('error', () => {});
+  const aMsgs = [];
+  a.on('message', (d) => aMsgs.push(d.toString()));
+  a.send(JSON.stringify({ kind: 'offer', data: 'OFFER_A' }));
+  await waitFor(() => seen.some((m) => m.data === 'OFFER_A'));
+
+  const b = new WebSocket(`ws://${HOST}:${port}`);
+  await once(b, 'open');
+  b.on('error', () => {});
+  const bMsgs = [];
+  b.on('message', (d) => bMsgs.push(d.toString()));
+  b.send(JSON.stringify({ kind: 'offer', data: 'OFFER_B' }));
+  await waitFor(() => seen.some((m) => m.data === 'OFFER_B'));
+
+  // A (zombie) trickle một candidate SAU offer của B. Không được làm lệch client.
+  a.send(JSON.stringify({ kind: 'candidate', data: 'ZOMBIE_CAND' }));
+  await waitFor(() => seen.some((m) => m.data === 'ZOMBIE_CAND'));
+
+  server.send({ kind: 'answer', data: 'ANSWER_FOR_B' });
+  await waitFor(() => bMsgs.some((m) => m.includes('ANSWER_FOR_B')));
+
+  assert.ok(bMsgs.some((m) => m.includes('ANSWER_FOR_B')), 'B (offer mới nhất) phải nhận answer');
+  assert.ok(!aMsgs.some((m) => m.includes('ANSWER_FOR_B')), 'A (zombie) KHÔNG được nhận answer');
+
+  a.close();
+  b.close();
+  server.close();
+});
+
 function once(emitter, event) {
   return new Promise((resolve) => emitter.once(event, resolve));
 }
