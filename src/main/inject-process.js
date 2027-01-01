@@ -22,6 +22,7 @@ const { createInjector } = require('./input-injector');
 const { encodePacket } = require('../shared/inject-packet');
 const { toHostPixel } = require('../shared/coords');
 const { toVirtualDesktop } = require('../shared/display-map');
+const { parseLockStream, FRAME, STATUS } = require('../shared/lock-stream');
 
 function log(tag, msg, level) {
   try {
@@ -39,6 +40,7 @@ try {
 
 // --- Agent SYSTEM qua named pipe ---
 let agentSocket = null;     // kết nối pipe tới agent khi đã sẵn sàng
+let rendererPort = null;    // MessagePort tới renderer host (gửi khung màn khoá)
 let agentServer = null;
 let agentTried = false;
 
@@ -61,8 +63,26 @@ function setupAgent() {
     agentSocket = sock;
     log('inject', 'agent SYSTEM đã kết nối pipe — bơm mức SYSTEM (điều khiển được cả VMware/UAC).');
     sock.on('error', () => {});
+    // Agent GỬI NGƯỢC: khung JPEG màn khoá + trạng thái khoá. Gom byte rồi parse.
+    let lockBuf = Buffer.alloc(0);
+    sock.on('data', (chunk) => {
+      lockBuf = lockBuf.length ? Buffer.concat([lockBuf, chunk]) : chunk;
+      const { messages, rest } = parseLockStream(lockBuf);
+      lockBuf = rest;
+      for (const m of messages) {
+        if (!rendererPort) continue;
+        if (m.type === FRAME) {
+          // gửi ArrayBuffer (copy) sang renderer qua MessagePort
+          const ab = m.data.buffer.slice(m.data.byteOffset, m.data.byteOffset + m.data.byteLength);
+          try { rendererPort.postMessage({ type: 'lock-frame', data: ab }, [ab]); } catch (_) {}
+        } else if (m.type === STATUS) {
+          try { rendererPort.postMessage({ type: 'lock-status', locked: m.locked }); } catch (_) {}
+        }
+      }
+    });
     sock.on('close', () => {
       if (agentSocket === sock) agentSocket = null;
+      lockBuf = Buffer.alloc(0);
       log('inject', 'agent SYSTEM ngắt pipe — quay về nut-js.', 'err');
     });
   });
@@ -135,6 +155,7 @@ function handleEvent(data) {
 process.parentPort.on('message', (e) => {
   const port = e && e.ports && e.ports[0];
   if (!port) return;
+  rendererPort = port;
   port.on('message', (ev) => handleEvent(ev.data));
   port.start();
   log('inject', 'đã nối MessagePort tới renderer host — sẵn sàng bơm (không qua main).');

@@ -40,6 +40,12 @@
     #stage.vm-original { overflow: auto; }
     #stage.vm-original #remoteVideo { width: auto; height: auto; max-width: none; max-height: none; object-fit: none; }
     #stage.hide-local-cursor { cursor: none; }
+    /* Lớp phủ màn khoá: host bị khoá thì WebRTC video đứng, agent SYSTEM gửi JPEG
+       vẽ lên đây. pointer-events:none để chuột/phím vẫn xuyên xuống video (đã map). */
+    #lockCanvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+      object-fit: contain; background: black; display: none; pointer-events: none; z-index: 5; }
+    #stage.vm-stretch #lockCanvas { object-fit: fill; }
+    #stage.vm-original #lockCanvas { object-fit: none; }
     #viewerToolbar {
       position: absolute; top: 0; left: 0; right: 0; height: 40px;
       display: none; align-items: center; gap: 6px; padding: 0 10px; z-index: 30;
@@ -215,6 +221,7 @@
     </div>
     <div id="toolbarHandle" title="Mở thanh công cụ">☰</div>
     <video id="remoteVideo" autoplay playsinline></video>
+    <canvas id="lockCanvas"></canvas>
   </div>
 
   <div id="hostActive">
@@ -274,6 +281,7 @@
   <script src="./ice-queue.js"></script>
   <script src="./engage.js"></script>
   <script src="./viewer-toolbar.js"></script>
+  <script src="./lock-view.js"></script>
   <script src="./peer-host.js"></script>
   <script src="./peer-viewer.js"></script>
   <script src="./role-picker.js"></script>

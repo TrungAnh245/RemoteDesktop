@@ -104,6 +104,13 @@
     Chat.wireMeta(metaCh);
     metaCh.on('screen-list', (m) => { if (global.ViewerToolbar) global.ViewerToolbar.setScreens(m.screens); });
     FileTransfer.attach(pc.createDataChannel('file', { ordered: true }));
+
+    // Kênh 'lock': host gửi khung JPEG màn khoá (khi máy host bị khoá, WebRTC
+    // video đứng vì Electron không chụp được secure desktop). Vẽ lên canvas phủ.
+    const lockCh = pc.createDataChannel('lock', { ordered: true });
+    lockCh.binaryType = 'arraybuffer';
+    LockView.attach(lockCh, metaCh);
+
     pc.addTransceiver('video', { direction: 'recvonly' });
     const iceBuf = IceQueue.createCandidateBuffer();
 

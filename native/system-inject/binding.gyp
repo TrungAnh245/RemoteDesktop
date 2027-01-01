@@ -16,7 +16,7 @@
       "target_name": "inject-agent",
       "type": "executable",
       "sources": ["agent.cc"],
-      "libraries": ["-luser32"],
+      "libraries": ["-luser32", "-lgdiplus", "-lgdi32", "-lole32"],
       "conditions": [
         ["OS!='win'", { "sources": [] }]
       ]

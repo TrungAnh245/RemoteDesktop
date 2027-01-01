@@ -27,6 +27,77 @@
 #include <windows.h>
 #include <cstdint>
 #include <cstdarg>
+#include <objidl.h>
+#include <gdiplus.h>
+#pragma comment(lib, "gdiplus.lib")
+
+// --- JPEG qua GDI+: mã hoá HBITMAP -> byte JPEG trong bộ nhớ (không ghi đĩa). ---
+static int jpegClsid(CLSID* pClsid) {
+  UINT num = 0, size = 0;
+  Gdiplus::GetImageEncodersSize(&num, &size);
+  if (size == 0) return -1;
+  auto* info = (Gdiplus::ImageCodecInfo*)malloc(size);
+  if (!info) return -1;
+  Gdiplus::GetImageEncoders(num, size, info);
+  int found = -1;
+  for (UINT j = 0; j < num; j++) {
+    if (wcscmp(info[j].MimeType, L"image/jpeg") == 0) { *pClsid = info[j].Clsid; found = (int)j; break; }
+  }
+  free(info);
+  return found;
+}
+
+// Mã hoá JPEG chất lượng `quality` (0..100). Trả buffer malloc qua *outBuf (gọi
+// free). False nếu lỗi.
+static bool encodeJpeg(HBITMAP hbmp, LONG quality, BYTE** outBuf, DWORD* outLen) {
+  CLSID clsid;
+  if (jpegClsid(&clsid) < 0) return false;
+  Gdiplus::Bitmap bmp(hbmp, (HPALETTE)nullptr);
+  if (bmp.GetLastStatus() != Gdiplus::Ok) return false;
+  Gdiplus::EncoderParameters ep;
+  ep.Count = 1;
+  ep.Parameter[0].Guid = Gdiplus::EncoderQuality;
+  ep.Parameter[0].Type = Gdiplus::EncoderParameterValueTypeLong;
+  ep.Parameter[0].NumberOfValues = 1;
+  ULONG q = (ULONG)quality;
+  ep.Parameter[0].Value = &q;
+  IStream* stream = nullptr;
+  if (CreateStreamOnHGlobal(nullptr, TRUE, &stream) != S_OK) return false;
+  bool ok = false;
+  if (bmp.Save(stream, &clsid, &ep) == Gdiplus::Ok) {
+    STATSTG st;
+    if (stream->Stat(&st, STATFLAG_NONAME) == S_OK) {
+      DWORD len = (DWORD)st.cbSize.QuadPart;
+      BYTE* buf = (BYTE*)malloc(len ? len : 1);
+      if (buf) {
+        LARGE_INTEGER li; li.QuadPart = 0;
+        stream->Seek(li, STREAM_SEEK_SET, nullptr);
+        ULONG rd = 0;
+        if (stream->Read(buf, len, &rd) == S_OK && rd == len) { *outBuf = buf; *outLen = len; ok = true; }
+        else free(buf);
+      }
+    }
+  }
+  stream->Release();
+  return ok;
+}
+
+// Pipe dùng chung để luồng chụp GỬI khung về host (hướng ngược với đọc input).
+static HANDLE g_pipe = INVALID_HANDLE_VALUE;
+static void pipeWrite(const BYTE* p, DWORD n) {
+  if (g_pipe == INVALID_HANDLE_VALUE) return;
+  DWORD wr = 0;
+  WriteFile(g_pipe, p, n, &wr, nullptr);
+}
+static void sendFrame(const BYTE* jpeg, DWORD len) {
+  BYTE hdr[5]; hdr[0] = 0xF1; *(DWORD*)(hdr + 1) = len;
+  pipeWrite(hdr, 5);
+  pipeWrite(jpeg, len);
+}
+static void sendStatus(bool locked) {
+  BYTE b[2] = { 0xF2, (BYTE)(locked ? 1 : 0) };
+  pipeWrite(b, 2);
+}
 
 // --- Log chẩn đoán spike: ghi C:\Windows\Temp\rd-agent-log.txt (dùng wvsprintf,
 // không cần CRT printf). Mỗi dòng có giờ để lần theo lúc khoá/mở. ---
@@ -181,28 +252,19 @@ static void writeBMP(const wchar_t* path, HBITMAP bmp, HDC mem, int w, int h) {
   delete[] pix;
 }
 
+// Luồng chụp: bám input desktop; KHI KHOÁ (Winlogon) thì BitBlt -> JPEG -> gửi
+// khung về host ~10fps để viewer hiển thị; khi mở khoá thì ngưng (WebRTC lo hình
+// thường). Gửi trạng thái khoá/mở mỗi lần đổi để viewer bật/tắt lớp phủ.
 static DWORD WINAPI captureThread(LPVOID) {
   logLine("capture thread START");
   HDESK capDesk = nullptr;
-  int tick = 0;
+  int prevSecure = -1; // -1 = chưa biết, 0 = mở, 1 = khoá (để gửi status khi đổi)
   for (;;) {
-    tick++;
-    // Bám input desktop (desktop đang nhận input — kể cả Winlogon khi khoá/UAC),
-    // ghi lại mọi lỗi để chẩn đoán.
     HDESK in = OpenInputDesktop(0, FALSE, GENERIC_ALL);
-    DWORD oiErr = in ? 0 : GetLastError();
-    char nameA[128] = "NULL";
-    BOOL setOk = FALSE; DWORD setErr = 0;
     if (in) {
-      wchar_t name[128] = L""; DWORD n = 0;
-      GetUserObjectInformationW(in, UOI_NAME, name, sizeof(name), &n);
-      WideCharToMultiByte(CP_ACP, 0, name, -1, nameA, sizeof(nameA), nullptr, nullptr);
-      setOk = SetThreadDesktop(in);
-      setErr = setOk ? 0 : GetLastError();
-      if (setOk) { if (capDesk) CloseDesktop(capDesk); capDesk = in; }
+      if (SetThreadDesktop(in)) { if (capDesk) CloseDesktop(capDesk); capDesk = in; }
       else CloseDesktop(in);
     }
-    // Tên desktop THỰC của thread sau khi (cố) đổi.
     char curA[128] = "?";
     HDESK cur = GetThreadDesktop(GetCurrentThreadId());
     if (cur) {
@@ -211,31 +273,36 @@ static DWORD WINAPI captureThread(LPVOID) {
       WideCharToMultiByte(CP_ACP, 0, cname, -1, curA, sizeof(curA), nullptr, nullptr);
     }
     bool secure = (lstrcmpiA(curA, "Winlogon") == 0);
-    const wchar_t* out = secure ? L"C:\\Windows\\Temp\\rd-agent-LOCKSCREEN.bmp"
-                                : L"C:\\Windows\\Temp\\rd-agent-capture.bmp";
-    int w = GetSystemMetrics(SM_CXSCREEN);
-    int h = GetSystemMetrics(SM_CYSCREEN);
-    bool wrote = false;
-    if (w > 1 && h > 1) {
-      HDC screen = GetDC(nullptr);
-      if (screen) {
-        HDC mem = CreateCompatibleDC(screen);
-        HBITMAP bmp = CreateCompatibleBitmap(screen, w, h);
-        HGDIOBJ old = SelectObject(mem, bmp);
-        if (BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT)) { writeBMP(out, bmp, mem, w, h); wrote = true; }
-        SelectObject(mem, old);
-        DeleteObject(bmp);
-        DeleteDC(mem);
-        ReleaseDC(nullptr, screen);
+
+    if ((int)secure != prevSecure) {
+      sendStatus(secure);
+      logLine("capture: trạng thái khoá=%d (desktop=%s)", (int)secure, curA);
+      prevSecure = (int)secure;
+    }
+
+    if (secure) {
+      int w = GetSystemMetrics(SM_CXSCREEN);
+      int h = GetSystemMetrics(SM_CYSCREEN);
+      if (w > 1 && h > 1) {
+        HDC screen = GetDC(nullptr);
+        if (screen) {
+          HDC mem = CreateCompatibleDC(screen);
+          HBITMAP bmp = CreateCompatibleBitmap(screen, w, h);
+          HGDIOBJ old = SelectObject(mem, bmp);
+          if (BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT)) {
+            BYTE* jpeg = nullptr; DWORD jlen = 0;
+            if (encodeJpeg(bmp, 55, &jpeg, &jlen)) { sendFrame(jpeg, jlen); free(jpeg); }
+          }
+          SelectObject(mem, old);
+          DeleteObject(bmp);
+          DeleteDC(mem);
+          ReleaseDC(nullptr, screen);
+        }
       }
+      Sleep(100); // ~10fps khi khoá
+    } else {
+      Sleep(400); // mở khoá: chỉ theo dõi desktop, không chụp
     }
-    // Log mỗi ~3s cho gọn, và LUÔN log khi thấy Winlogon (lúc khoá).
-    if (secure || tick % 3 == 1) {
-      logLine("tick=%d inputDesk=%s(oiErr=%d) setDesk=%s(err=%d) threadDesk=%s wrote=%s->%s",
-              tick, nameA, oiErr, (setOk ? "ok" : "FAIL"), setErr, curA,
-              (wrote ? "yes" : "no"), (secure ? "LOCKSCREEN" : "capture"));
-    }
-    Sleep(1000);
   }
 }
 
@@ -246,7 +313,12 @@ int main(int argc, char** argv) {
   if (con) ShowWindow(con, SW_HIDE);
   FreeConsole();
 
-  // SPIKE: luồng chụp chạy độc lập với pipe (xác nhận chụp được dù pipe thế nào).
+  // GDI+ cho mã hoá JPEG khung màn khoá.
+  ULONG_PTR gdipToken = 0;
+  Gdiplus::GdiplusStartupInput gsi;
+  Gdiplus::GdiplusStartup(&gdipToken, &gsi, nullptr);
+
+  // Luồng chụp: bám desktop, khi khoá thì gửi JPEG về host qua pipe.
   CreateThread(nullptr, 0, captureThread, nullptr, 0, nullptr);
 
   // argv[1] = tên named pipe đầy đủ, vd \\.\pipe\remotedesktop-inject-xxx
@@ -257,15 +329,16 @@ int main(int argc, char** argv) {
   char pipeName[512];
   lstrcpynA(pipeName, argv[1], sizeof(pipeName));
 
-  // Kết nối pipe (app là server). Thử lại tối đa ~10s.
+  // Kết nối pipe (app là server). DUPLEX: đọc gói input + GỬI khung màn khoá.
   HANDLE pipe = INVALID_HANDLE_VALUE;
   for (int i = 0; i < 100; i++) {
-    pipe = CreateFileA(pipeName, GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    pipe = CreateFileA(pipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (pipe != INVALID_HANDLE_VALUE) break;
     if (GetLastError() == ERROR_PIPE_BUSY) WaitNamedPipeA(pipeName, 1000);
     else Sleep(100);
   }
   if (pipe == INVALID_HANDLE_VALUE) return 2;
+  g_pipe = pipe; // luồng chụp bắt đầu gửi khung khi khoá
 
   // Đọc từng gói 24 byte và bơm. Thoát khi pipe đóng.
   Packet pkt;

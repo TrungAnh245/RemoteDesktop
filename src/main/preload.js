@@ -6,9 +6,19 @@ const { contextBridge, ipcRenderer } = require('electron');
 // sự kiện điều khiển đi thẳng, không qua main -> main đóng băng (modal loop khi
 // minimize/maximize/kéo tiêu đề) cũng không làm kẹt bơm.
 let injectPort = null;
+let lockFrameCb = null;   // host renderer đăng ký để nhận khung JPEG màn khoá
+let lockStatusCb = null;  // ... và trạng thái khoá/mở
 ipcRenderer.on('inject-port', (e) => {
   injectPort = (e.ports && e.ports[0]) || null;
-  if (injectPort) injectPort.start();
+  if (injectPort) {
+    injectPort.onmessage = (ev) => {
+      const d = ev.data;
+      if (!d) return;
+      if (d.type === 'lock-frame' && lockFrameCb) lockFrameCb(d.data);
+      else if (d.type === 'lock-status' && lockStatusCb) lockStatusCb(!!d.locked);
+    };
+    injectPort.start();
+  }
 });
 
 contextBridge.exposeInMainWorld('api', {
@@ -31,6 +41,10 @@ contextBridge.exposeInMainWorld('api', {
   onUpdateAvailable: (cb) => ipcRenderer.on('update-available', (_e, r) => cb(r)),
   onUpdatePending: (cb) => ipcRenderer.on('update-pending', () => cb()),
   onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (_e, p) => cb(p)),
+
+  // Khung màn khoá (host): agent SYSTEM chụp -> inject-process -> đây.
+  onLockFrame: (cb) => { lockFrameCb = cb; },
+  onLockStatus: (cb) => { lockStatusCb = cb; },
 
   captureScreenSource: () => ipcRenderer.invoke('capture-screen-source'),
   listScreens: () => ipcRenderer.invoke('list-screens'),

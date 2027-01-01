@@ -6,6 +6,25 @@
   const CODEC = 'H264'; // chốt từ spike Task 0
   const DEFAULT_QUALITY = { bitrateMbps: 25, fps: 30, scale: 1 };
 
+  let lockChannel = null;     // kênh 'lock' (viewer tạo) để gửi khung màn khoá
+  let lockCbsWired = false;   // chỉ đăng ký callback preload một lần
+  // Đăng ký nhận khung/trạng thái màn khoá từ agent SYSTEM (qua inject-process).
+  function wireLockForwarding(meta) {
+    if (lockCbsWired || !window.api || !window.api.onLockFrame) return;
+    lockCbsWired = true;
+    window.api.onLockFrame((ab) => {
+      if (lockChannel && lockChannel.readyState === 'open') {
+        // Backpressure: bỏ khung nếu kênh còn dồn >2MB (màn khoá tĩnh, rớt khung vô hại).
+        if (lockChannel.bufferedAmount > 2 * 1024 * 1024) return;
+        try { lockChannel.send(ab); } catch (_) {}
+      }
+    });
+    window.api.onLockStatus((locked) => {
+      const m = global.__meta;
+      if (m) { try { m.send({ type: 'lock-status', locked }); } catch (_) {} }
+    });
+  }
+
   async function startHostPeer({ setStatus, showPicker, ip }) {
     const L = global.Logger || { log() {}, warn() {}, err() {} };
     const typOf = (c) => { const m = / typ (\w+)/.exec(c || ''); return m ? m[1] : '?'; };
@@ -203,6 +222,7 @@
             ClipboardSync.wireMeta(global.__meta);
             ClipboardSync.start();
             Chat.wireMeta(global.__meta);
+            wireLockForwarding();
             const cb = document.getElementById('btnChat'); if (cb) cb.style.display = 'block';
             // Gửi danh sách màn hình để viewer chọn — chờ kênh 'open' kẻo bị rớt.
             const sendScreens = () => { if (global.__meta) global.__meta.send({ type: 'screen-list', screens }); };
@@ -212,6 +232,12 @@
           }
           if (ch.label === 'file') {
             FileTransfer.attach(ch);
+            return;
+          }
+          if (ch.label === 'lock') {
+            lockChannel = ch;
+            ch.binaryType = 'arraybuffer';
+            wireLockForwarding();
             return;
           }
           // kênh 'control'
