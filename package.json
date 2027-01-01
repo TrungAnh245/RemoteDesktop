@@ -1,6 +1,6 @@
 {
   "name": "remote-desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Điều khiển máy tính từ xa giữa các máy của chính mình qua Tailscale (kiểu AnyDesk)",
   "main": "src/main/main.js",
   "scripts": {
