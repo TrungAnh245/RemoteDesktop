@@ -67,7 +67,11 @@ function wireFramesSocket(sock) {
         }
         if (!rendererPort) continue;
         const ab = m.data.buffer.slice(m.data.byteOffset, m.data.byteOffset + m.data.byteLength);
-        try { rendererPort.postMessage({ type: 'lock-frame', data: ab }, [ab]); } catch (_) {}
+        // KHÔNG transfer ArrayBuffer: MessagePortMain (Electron, phía utilityProcess)
+        // chỉ cho transfer MessagePortMain — truyền ArrayBuffer vào transfer list sẽ
+        // NÉM lỗi (bị catch nuốt) và khung không bao giờ tới renderer. Để clone copy.
+        try { rendererPort.postMessage({ type: 'lock-frame', data: ab }); }
+        catch (e) { log('inject', `gửi khung sang renderer lỗi: ${e && e.message}`, 'err'); }
       } else if (m.type === STATUS) {
         log('inject', `agent báo trạng thái khoá=${m.locked ? 1 : 0}`);
         if (!rendererPort) continue;
