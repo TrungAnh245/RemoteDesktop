@@ -106,6 +106,12 @@
     let videoSender = null;
     let lockOn = false;
     let hideHostCursor = false;
+    // Serialize xử lý offer: khi viewer bấm Kết nối/Đóng dồn dập, nhiều offer tới sát
+    // nhau. Nếu chạy chồng (async), chúng ghi đè `pc`/`iceBuf`/`videoSender` dùng chung
+    // -> viewer cuối không nhận answer (remote=0). Chạy tuần tự qua offerChain; offer
+    // nào bị offer mới hơn vượt (seq cũ) thì bỏ qua -> chỉ offer MỚI NHẤT dựng pc.
+    let offerSeq = 0;
+    let offerChain = Promise.resolve();
 
     // Khoá input host cần hook native chạy TRÊN MÁY HOST — phải start ở đây
     // (không chỉ ở viewer). Thiếu addon -> không khoá được, báo rõ thay vì giả vờ.
@@ -212,9 +218,12 @@
 
     window.api.onSignalingError((m) => setStatus(`Lỗi signaling: ${m}`));
 
-    window.api.onSignalingIn(async (msg) => {
-      if (msg.kind === 'offer') {
-        L.log('host', 'Nhận offer từ viewer.');
+    async function handleOffer(msg, seq) {
+      if (seq !== offerSeq) {
+        L.log('host', `bỏ qua offer #${seq} (đã có offer #${offerSeq} mới hơn).`);
+        return;
+      }
+      {
         if (pc) { try { pc.close(); } catch {} global.__meta = null; }
         pc = new RTCPeerConnection(RTC_CONFIG);
         iceBuf = IceQueue.createCandidateBuffer();
@@ -310,6 +319,16 @@
         iceBuf.markReady((c) => pc.addIceCandidate(c).catch(() => {}));
         await applyQuality(DEFAULT_QUALITY);
         setStatus('Đã có máy điều khiển kết nối.');
+      }
+    }
+
+    window.api.onSignalingIn((msg) => {
+      if (msg.kind === 'offer') {
+        const seq = ++offerSeq;
+        L.log('host', `Nhận offer từ viewer (#${seq}).`);
+        offerChain = offerChain
+          .then(() => handleOffer(msg, seq))
+          .catch((e) => L.err('host', `xử lý offer #${seq} lỗi: ${e && e.message}`));
       } else if (msg.kind === 'candidate') {
         L.log('ice', `host nhận remote ${typOf(msg.data && msg.data.candidate)} ${ipOf(msg.data && msg.data.candidate)}`);
         if (iceBuf) iceBuf.offer(msg.data, (c) => pc.addIceCandidate(c).catch(() => {}));
