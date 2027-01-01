@@ -15,7 +15,11 @@
 
   let current = null; // summary của bản mới đang chờ
 
-  window.api.appVersion().then((v) => { verLbl.textContent = 'v' + v; }).catch(() => {});
+  const verBadge = document.getElementById('appVersionBadge');
+  window.api.appVersion().then((v) => {
+    if (verLbl) verLbl.textContent = 'v' + v;
+    if (verBadge) verBadge.textContent = 'v' + v;
+  }).catch(() => {});
 
   function showAvailable(r) {
     current = r;

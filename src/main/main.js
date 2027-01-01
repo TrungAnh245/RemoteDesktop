@@ -187,6 +187,12 @@ function createWindow() {
   // sàng (preload đã đăng ký nhận 'inject-port'). Chỉ dựng một lần.
   mainWindow.webContents.on('did-finish-load', setupInjectProcess);
 
+  // Hiện version lên tiêu đề cửa sổ (luôn thấy). Đặt sau load để không bị
+  // <title> của trang ghi đè.
+  mainWindow.webContents.on('did-finish-load', () => {
+    try { mainWindow.setTitle(`Remote Desktop v${app.getVersion()}`); } catch (_) {}
+  });
+
   // Tự kiểm tra bản mới lúc mở app (không chặn UI). Kết quả đẩy xuống renderer
   // để hiện banner "Có bản mới". Lỗi mạng thì im lặng.
   mainWindow.webContents.on('did-finish-load', () => {
