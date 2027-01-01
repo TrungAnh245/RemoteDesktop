@@ -171,7 +171,7 @@
           dc.send(Protocol.encodeControl(evt));
           sendSeq++;
           // buf>0 = kênh đang nghẽn phía gửi; seq để đối chiếu với 'host nhận #'.
-          if (evt.t === 'scroll') L.log('ctrl', `viewer gửi #${sendSeq} scroll dy=${evt.dy} dx=${evt.dx} (rawY=${evt.ry} mode=${evt.rm})`);
+          if (evt.t === 'scroll') L.log('ctrl', `viewer gửi #${sendSeq} scroll dy=${evt.dy} dx=${evt.dx}`);
           else if (evt.t !== 'mm') L.log('ctrl', `viewer gửi #${sendSeq} ${evt.t} ${evt.button || ''} down=${evt.down} (buf=${dc.bufferedAmount})`);
           else if (sendSeq % 120 === 0) L.log('ctrl', `viewer gửi #${sendSeq} mm buf=${dc.bufferedAmount}`);
         } else if (evt.t !== 'mm') {

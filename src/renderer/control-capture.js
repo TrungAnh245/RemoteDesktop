@@ -22,12 +22,17 @@
     return { x: clamp01(px / contentW), y: clamp01(py / contentH) };
   }
 
-  // Số notch cuộn: scale deltaY của bánh xe về đơn vị cuộn, giữ hướng, tối
-  // thiểu 1 khi khác 0 (gửi ±1 thô khiến cuộn gần như bất động trên host).
-  function scrollSteps(delta) {
-    const n = Math.round(delta / 40);
-    if (n !== 0) return n;
-    return delta > 0 ? 1 : delta < 0 ? -1 : 0;
+  // Số notch cuộn gửi sang host. Chuẩn hoá theo deltaMode (0=pixel, 1=dòng,
+  // 2=trang) rồi scale về nấc, ĐỐI XỨNG hai chiều (tránh lệch do Math.round
+  // làm tròn -2.5 -> -2 nhưng 2.5 -> 3), tối thiểu ±1 khi khác 0. Chuột thường
+  // phát rawY=±100/nấc -> 5 nấc host cho cảm giác cuộn đủ nhanh như AnyDesk.
+  function scrollSteps(delta, mode) {
+    if (!delta) return 0;
+    let px = delta;
+    if (mode === 1) px = delta * 16;        // dòng -> px
+    else if (mode === 2) px = delta * 400;  // trang -> px
+    const mag = Math.max(1, Math.round(Math.abs(px) / 20));
+    return px > 0 ? mag : -mag;
   }
 
   const DOM_BUTTON = { 0: 'left', 1: 'middle', 2: 'right' };
@@ -42,7 +47,7 @@
     };
     const onDown = (e) => { e.preventDefault(); send({ t: 'mb', button: DOM_BUTTON[e.button] || 'left', down: true }); };
     const onUp = (e) => { e.preventDefault(); send({ t: 'mb', button: DOM_BUTTON[e.button] || 'left', down: false }); };
-    const onWheel = (e) => { e.preventDefault(); send({ t: 'scroll', dx: scrollSteps(e.deltaX), dy: scrollSteps(e.deltaY), ry: e.deltaY, rm: e.deltaMode }); };
+    const onWheel = (e) => { e.preventDefault(); send({ t: 'scroll', dx: scrollSteps(e.deltaX, e.deltaMode), dy: scrollSteps(e.deltaY, e.deltaMode) }); };
     const onContext = (e) => e.preventDefault();
 
     video.addEventListener('mousemove', onMove);

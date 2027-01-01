@@ -28,12 +28,20 @@ test('điểm trên viền letterbox bị kẹp', () => {
   assert.equal(p.y, 0);
 });
 
-test('scrollSteps scale theo notch, giữ hướng, tối thiểu 1 khi khác 0', () => {
-  assert.equal(scrollSteps(120), 3);
-  assert.equal(scrollSteps(-40), -1);
-  assert.equal(scrollSteps(10), 1);   // notch nhỏ vẫn cuộn 1
+test('scrollSteps đối xứng, mạnh (~100px/nấc -> 5), tối thiểu 1 khi khác 0', () => {
+  assert.equal(scrollSteps(100), 5);   // 1 nấc chuột (rawY=100) -> 5 nấc host
+  assert.equal(scrollSteps(-100), -5); // đối xứng hai chiều
+  assert.equal(scrollSteps(120), 6);
+  assert.equal(scrollSteps(-40), -2);
+  assert.equal(scrollSteps(10), 1);    // nấc nhỏ vẫn cuộn 1
   assert.equal(scrollSteps(-5), -1);
   assert.equal(scrollSteps(0), 0);
+});
+
+test('scrollSteps chuẩn hoá chế độ dòng (mode=1) và trang (mode=2)', () => {
+  assert.equal(scrollSteps(3, 1), 2);    // 3 dòng * 16px = 48px -> round(48/20)=2
+  assert.equal(scrollSteps(-3, 1), -2);
+  assert.equal(scrollSteps(1, 2), 20);   // 1 trang * 400px -> 20 nấc
 });
 
 test('rect/kích thước 0 trả về 0,0 an toàn', () => {
