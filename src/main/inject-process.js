@@ -54,16 +54,23 @@ function wireFramesSocket(sock) {
   log('inject', 'agent nối pipe FRAMES — sẽ nhận khung màn khoá khi host bị khoá.');
   sock.on('error', () => {});
   let lockBuf = Buffer.alloc(0);
+  let frameCount = 0;
   sock.on('data', (chunk) => {
     lockBuf = lockBuf.length ? Buffer.concat([lockBuf, chunk]) : chunk;
     const { messages, rest } = parseLockStream(lockBuf);
     lockBuf = rest;
     for (const m of messages) {
-      if (!rendererPort) continue;
       if (m.type === FRAME) {
+        frameCount++;
+        if (frameCount === 1 || frameCount % 20 === 0) {
+          log('inject', `khung màn khoá #${frameCount} từ agent (${m.data.byteLength} byte)${rendererPort ? '' : ' — CHƯA có rendererPort!'}`);
+        }
+        if (!rendererPort) continue;
         const ab = m.data.buffer.slice(m.data.byteOffset, m.data.byteOffset + m.data.byteLength);
         try { rendererPort.postMessage({ type: 'lock-frame', data: ab }, [ab]); } catch (_) {}
       } else if (m.type === STATUS) {
+        log('inject', `agent báo trạng thái khoá=${m.locked ? 1 : 0}`);
+        if (!rendererPort) continue;
         try { rendererPort.postMessage({ type: 'lock-status', locked: m.locked }); } catch (_) {}
       }
     }

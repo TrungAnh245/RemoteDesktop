@@ -49,11 +49,28 @@ static int jpegClsid(CLSID* pClsid) {
 
 // Mã hoá JPEG chất lượng `quality` (0..100). Trả buffer malloc qua *outBuf (gọi
 // free). False nếu lỗi.
-static bool encodeJpeg(HBITMAP hbmp, LONG quality, BYTE** outBuf, DWORD* outLen) {
+//
+// LẤY PIXEL QUA GetDIBits, KHÔNG bọc DDB trực tiếp: `Gdiplus::Bitmap(hbmp,...)` với
+// bitmap device-dependent (CreateCompatibleBitmap) hay cho ra ẢNH ĐEN vì GDI+ không
+// đọc tin cậy được bit của DDB nếu thiếu DC gốc. GetDIBits ép ra buffer 32-bit top-
+// down rồi dựng Bitmap từ raw -> xác định, không đen. `hbmp` PHẢI đã bỏ chọn khỏi
+// mọi DC trước khi gọi (GetDIBits yêu cầu vậy); `dc` là DC tương thích bất kỳ.
+static bool encodeJpeg(HDC dc, HBITMAP hbmp, int w, int h, LONG quality, BYTE** outBuf, DWORD* outLen) {
   CLSID clsid;
   if (jpegClsid(&clsid) < 0) return false;
-  Gdiplus::Bitmap bmp(hbmp, (HPALETTE)nullptr);
-  if (bmp.GetLastStatus() != Gdiplus::Ok) return false;
+  BITMAPINFO bi = {};
+  bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bi.bmiHeader.biWidth = w;
+  bi.bmiHeader.biHeight = -h;            // âm = top-down (hợp hướng GDI+)
+  bi.bmiHeader.biPlanes = 1;
+  bi.bmiHeader.biBitCount = 32;
+  bi.bmiHeader.biCompression = BI_RGB;
+  int stride = w * 4;
+  BYTE* pix = (BYTE*)malloc((size_t)stride * h);
+  if (!pix) return false;
+  if (!GetDIBits(dc, hbmp, 0, h, pix, &bi, DIB_RGB_COLORS)) { free(pix); return false; }
+  Gdiplus::Bitmap bmp(w, h, stride, PixelFormat32bppRGB, pix);
+  if (bmp.GetLastStatus() != Gdiplus::Ok) { free(pix); return false; }
   Gdiplus::EncoderParameters ep;
   ep.Count = 1;
   ep.Parameter[0].Guid = Gdiplus::EncoderQuality;
@@ -62,7 +79,7 @@ static bool encodeJpeg(HBITMAP hbmp, LONG quality, BYTE** outBuf, DWORD* outLen)
   ULONG q = (ULONG)quality;
   ep.Parameter[0].Value = &q;
   IStream* stream = nullptr;
-  if (CreateStreamOnHGlobal(nullptr, TRUE, &stream) != S_OK) return false;
+  if (CreateStreamOnHGlobal(nullptr, TRUE, &stream) != S_OK) { free(pix); return false; }
   bool ok = false;
   if (bmp.Save(stream, &clsid, &ep) == Gdiplus::Ok) {
     STATSTG st;
@@ -79,6 +96,7 @@ static bool encodeJpeg(HBITMAP hbmp, LONG quality, BYTE** outBuf, DWORD* outLen)
     }
   }
   stream->Release();
+  free(pix); // giữ pix sống qua bmp.Save ở trên; giải phóng sau cùng
   return ok;
 }
 
@@ -278,6 +296,7 @@ static void writeBMP(const wchar_t* path, HBITMAP bmp, HDC mem, int w, int h) {
 static DWORD WINAPI captureThread(LPVOID) {
   logLine("capture thread START");
   connectFramesPipe(); // nối pipe khung riêng (không đụng pipe đọc input)
+  int frameNo = 0;
   HDESK capDesk = nullptr;
   int prevSecure = -1; // -1 = chưa biết, 0 = mở, 1 = khoá (để gửi status khi đổi)
   for (;;) {
@@ -311,11 +330,20 @@ static DWORD WINAPI captureThread(LPVOID) {
           HDC mem = CreateCompatibleDC(screen);
           HBITMAP bmp = CreateCompatibleBitmap(screen, w, h);
           HGDIOBJ old = SelectObject(mem, bmp);
-          if (BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT)) {
+          BOOL blit = BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+          SelectObject(mem, old); // PHẢI bỏ chọn trước GetDIBits trong encodeJpeg
+          if (blit) {
             BYTE* jpeg = nullptr; DWORD jlen = 0;
-            if (encodeJpeg(bmp, 55, &jpeg, &jlen)) { sendFrame(jpeg, jlen); free(jpeg); }
+            if (encodeJpeg(screen, bmp, w, h, 55, &jpeg, &jlen)) {
+              sendFrame(jpeg, jlen);
+              if ((frameNo++ % 20) == 0) logLine("frame #%d gửi: %dx%d jpeg=%lu byte (pipe=%s)", frameNo, w, h, jlen, g_pipe != INVALID_HANDLE_VALUE ? "ok" : "ĐÓNG");
+              free(jpeg);
+            } else {
+              logLine("encodeJpeg LỖI (w=%d h=%d) — không gửi khung", w, h);
+            }
+          } else {
+            logLine("BitBlt LỖI (err=%lu)", GetLastError());
           }
-          SelectObject(mem, old);
           DeleteObject(bmp);
           DeleteDC(mem);
           ReleaseDC(nullptr, screen);

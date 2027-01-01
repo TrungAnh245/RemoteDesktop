@@ -6,21 +6,26 @@
   const CODEC = 'H264'; // chốt từ spike Task 0
   const DEFAULT_QUALITY = { bitrateMbps: 25, fps: 30, scale: 1 };
 
+  const L = global.Logger || { log() {}, warn() {}, err() {} }; // logger cấp module (wireLockForwarding dùng)
   let lockChannel = null;     // kênh 'lock' (viewer tạo) để gửi khung màn khoá
   let lockCbsWired = false;   // chỉ đăng ký callback preload một lần
   // Đăng ký nhận khung/trạng thái màn khoá từ agent SYSTEM (qua inject-process).
   function wireLockForwarding(meta) {
     if (lockCbsWired || !window.api || !window.api.onLockFrame) return;
     lockCbsWired = true;
+    let fwd = 0, dropped = 0;
     window.api.onLockFrame((ab) => {
       if (lockChannel && lockChannel.readyState === 'open') {
         // Backpressure: bỏ khung nếu kênh còn dồn >2MB (màn khoá tĩnh, rớt khung vô hại).
-        if (lockChannel.bufferedAmount > 2 * 1024 * 1024) return;
-        try { lockChannel.send(ab); } catch (_) {}
+        if (lockChannel.bufferedAmount > 2 * 1024 * 1024) { dropped++; return; }
+        try { lockChannel.send(ab); fwd++; if (fwd === 1 || fwd % 20 === 0) L.log('lock', `host chuyển khung #${fwd} qua kênh lock (rớt ${dropped})`); } catch (_) {}
+      } else if (fwd === 0) {
+        L.warn('lock', `có khung nhưng kênh lock chưa mở (state=${lockChannel ? lockChannel.readyState : 'chưa tạo'}) — khung bị bỏ`);
       }
     });
     window.api.onLockStatus((locked) => {
       const m = global.__meta;
+      L.log('lock', `host gửi trạng thái khoá=${locked ? 1 : 0} qua meta (${m ? 'ok' : 'CHƯA có meta!'})`);
       if (m) { try { m.send({ type: 'lock-status', locked }); } catch (_) {} }
     });
   }

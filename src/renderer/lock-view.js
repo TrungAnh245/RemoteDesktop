@@ -13,6 +13,7 @@
     const ctx = canvas ? canvas.getContext('2d') : null;
     let locked = false;
     let drawing = false;
+    let recv = 0;
 
     function show(on) {
       if (!canvas) return;
@@ -28,7 +29,10 @@
 
     lockCh.binaryType = 'arraybuffer';
     lockCh.onmessage = async (ev) => {
-      if (!ctx || !(ev.data instanceof ArrayBuffer)) return;
+      if (!ctx) { L.warn('lock', 'không có canvas/ctx — bỏ khung'); return; }
+      if (!(ev.data instanceof ArrayBuffer)) { L.warn('lock', `khung không phải ArrayBuffer (${typeof ev.data})`); return; }
+      recv++;
+      if (recv === 1 || recv % 20 === 0) L.log('lock', `viewer nhận khung #${recv} (${ev.data.byteLength} byte)`);
       // Khung tới nghĩa là host đang khoá — bật lớp phủ kể cả khi status tới muộn.
       if (!locked) show(true);
       if (drawing) return; // bỏ khung nếu đang vẽ khung trước (tránh dồn)
@@ -40,6 +44,7 @@
           canvas.height = bmp.height;
         }
         ctx.drawImage(bmp, 0, 0);
+        if (recv === 1) L.log('lock', `vẽ khung đầu OK: ${bmp.width}x${bmp.height}`);
         bmp.close();
       } catch (e) {
         L.warn('lock', `vẽ khung lỗi: ${e && e.message}`);
