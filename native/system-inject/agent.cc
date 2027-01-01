@@ -82,12 +82,32 @@ static bool encodeJpeg(HBITMAP hbmp, LONG quality, BYTE** outBuf, DWORD* outLen)
   return ok;
 }
 
-// Pipe dùng chung để luồng chụp GỬI khung về host (hướng ngược với đọc input).
+static void logLine(const char* fmt, ...); // định nghĩa bên dưới; khai báo trước để dùng sớm
+
+// Pipe RIÊNG để luồng chụp GỬI khung về host. PHẢI tách khỏi pipe đọc input:
+// handle mở đồng bộ (không OVERLAPPED) serialize I/O theo handle, nên main thread
+// kẹt trong ReadFile(input) sẽ CHẶN WriteFile(khung) nếu dùng chung handle. Hai
+// pipe, mỗi hướng một handle -> đọc và ghi chạy song song, không chặn nhau.
 static HANDLE g_pipe = INVALID_HANDLE_VALUE;
+static char g_framesPipeName[600] = "";   // tên pipe khung (main đặt trước khi chạy luồng chụp)
 static void pipeWrite(const BYTE* p, DWORD n) {
   if (g_pipe == INVALID_HANDLE_VALUE) return;
   DWORD wr = 0;
-  WriteFile(g_pipe, p, n, &wr, nullptr);
+  if (!WriteFile(g_pipe, p, n, &wr, nullptr)) {
+    // Host đóng pipe khung -> ngưng gửi để không kẹt/đổ lỗi liên tục.
+    g_pipe = INVALID_HANDLE_VALUE;
+  }
+}
+// Luồng chụp tự kết nối pipe khung (app là server). Thử lại tới khi server sẵn sàng.
+static void connectFramesPipe() {
+  if (!g_framesPipeName[0]) return;
+  for (int i = 0; i < 200; i++) {
+    HANDLE h = CreateFileA(g_framesPipeName, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h != INVALID_HANDLE_VALUE) { g_pipe = h; logLine("frames pipe đã nối: %s", g_framesPipeName); return; }
+    if (GetLastError() == ERROR_PIPE_BUSY) WaitNamedPipeA(g_framesPipeName, 1000);
+    else Sleep(100);
+  }
+  logLine("KHÔNG nối được frames pipe: %s (err=%lu)", g_framesPipeName, GetLastError());
 }
 static void sendFrame(const BYTE* jpeg, DWORD len) {
   BYTE hdr[5]; hdr[0] = 0xF1; *(DWORD*)(hdr + 1) = len;
@@ -257,6 +277,7 @@ static void writeBMP(const wchar_t* path, HBITMAP bmp, HDC mem, int w, int h) {
 // thường). Gửi trạng thái khoá/mở mỗi lần đổi để viewer bật/tắt lớp phủ.
 static DWORD WINAPI captureThread(LPVOID) {
   logLine("capture thread START");
+  connectFramesPipe(); // nối pipe khung riêng (không đụng pipe đọc input)
   HDESK capDesk = nullptr;
   int prevSecure = -1; // -1 = chưa biết, 0 = mở, 1 = khoá (để gửi status khi đổi)
   for (;;) {
@@ -281,6 +302,7 @@ static DWORD WINAPI captureThread(LPVOID) {
     }
 
     if (secure) {
+      if (g_pipe == INVALID_HANDLE_VALUE) connectFramesPipe(); // host nối lại -> nối lại pipe khung
       int w = GetSystemMetrics(SM_CXSCREEN);
       int h = GetSystemMetrics(SM_CYSCREEN);
       if (w > 1 && h > 1) {
@@ -318,27 +340,32 @@ int main(int argc, char** argv) {
   Gdiplus::GdiplusStartupInput gsi;
   Gdiplus::GdiplusStartup(&gdipToken, &gsi, nullptr);
 
-  // Luồng chụp: bám desktop, khi khoá thì gửi JPEG về host qua pipe.
+  // argv[1] = tên named pipe input, vd \\.\pipe\remotedesktop-inject-xxx
+  // Pipe khung = tên đó + "-frames" (host tạo cả hai server trước khi spawn agent).
+  char pipeName[512] = "";
+  if (argc >= 2 && argv[1] && *argv[1]) {
+    lstrcpynA(pipeName, argv[1], sizeof(pipeName));
+    wsprintfA(g_framesPipeName, "%s-frames", pipeName); // luồng chụp sẽ tự nối
+  }
+
+  // Luồng chụp: bám desktop, khi khoá thì gửi JPEG về host qua PIPE KHUNG RIÊNG.
+  // Phải khởi động SAU khi đặt g_framesPipeName để nó nối đúng pipe.
   CreateThread(nullptr, 0, captureThread, nullptr, 0, nullptr);
 
-  // argv[1] = tên named pipe đầy đủ, vd \\.\pipe\remotedesktop-inject-xxx
-  if (argc < 2 || !argv[1] || !*argv[1]) {
+  if (!pipeName[0]) {
     // Không có pipe: vẫn giữ tiến trình sống để luồng chụp hoạt động (test spike).
     for (;;) Sleep(60000);
   }
-  char pipeName[512];
-  lstrcpynA(pipeName, argv[1], sizeof(pipeName));
 
-  // Kết nối pipe (app là server). DUPLEX: đọc gói input + GỬI khung màn khoá.
+  // Kết nối pipe input (app là server). CHỈ ĐỌC gói input; khung đi pipe riêng.
   HANDLE pipe = INVALID_HANDLE_VALUE;
   for (int i = 0; i < 100; i++) {
-    pipe = CreateFileA(pipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    pipe = CreateFileA(pipeName, GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (pipe != INVALID_HANDLE_VALUE) break;
     if (GetLastError() == ERROR_PIPE_BUSY) WaitNamedPipeA(pipeName, 1000);
     else Sleep(100);
   }
   if (pipe == INVALID_HANDLE_VALUE) return 2;
-  g_pipe = pipe; // luồng chụp bắt đầu gửi khung khi khoá
 
   // Đọc từng gói 24 byte và bơm. Thoát khi pipe đóng.
   Packet pkt;

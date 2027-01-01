@@ -39,10 +39,37 @@ try {
 }
 
 // --- Agent SYSTEM qua named pipe ---
-let agentSocket = null;     // kết nối pipe tới agent khi đã sẵn sàng
+// HAI pipe riêng (không dùng chung handle): pipe INPUT để GHI gói chuột/phím tới
+// agent; pipe FRAMES để ĐỌC khung JPEG màn khoá agent gửi về. Tách hướng vì handle
+// pipe đồng bộ bên agent serialize I/O theo handle — nếu chung, ReadFile(input) của
+// agent sẽ chặn WriteFile(khung). Tên pipe khung = tên input + "-frames".
+let agentSocket = null;     // kết nối pipe INPUT tới agent khi đã sẵn sàng
 let rendererPort = null;    // MessagePort tới renderer host (gửi khung màn khoá)
 let agentServer = null;
+let framesServer = null;
 let agentTried = false;
+
+// Đọc khung/trạng thái từ pipe FRAMES rồi chuyển sang renderer qua MessagePort.
+function wireFramesSocket(sock) {
+  log('inject', 'agent nối pipe FRAMES — sẽ nhận khung màn khoá khi host bị khoá.');
+  sock.on('error', () => {});
+  let lockBuf = Buffer.alloc(0);
+  sock.on('data', (chunk) => {
+    lockBuf = lockBuf.length ? Buffer.concat([lockBuf, chunk]) : chunk;
+    const { messages, rest } = parseLockStream(lockBuf);
+    lockBuf = rest;
+    for (const m of messages) {
+      if (!rendererPort) continue;
+      if (m.type === FRAME) {
+        const ab = m.data.buffer.slice(m.data.byteOffset, m.data.byteOffset + m.data.byteLength);
+        try { rendererPort.postMessage({ type: 'lock-frame', data: ab }, [ab]); } catch (_) {}
+      } else if (m.type === STATUS) {
+        try { rendererPort.postMessage({ type: 'lock-status', locked: m.locked }); } catch (_) {}
+      }
+    }
+  });
+  sock.on('close', () => { lockBuf = Buffer.alloc(0); });
+}
 
 function setupAgent() {
   if (agentTried) return;
@@ -59,39 +86,32 @@ function setupAgent() {
     return;
   }
   const pipeName = `\\\\.\\pipe\\remotedesktop-inject-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+  const framesName = `${pipeName}-frames`;
+
+  // Pipe INPUT: agent kết nối để NHẬN gói bơm.
   agentServer = net.createServer((sock) => {
     agentSocket = sock;
-    log('inject', 'agent SYSTEM đã kết nối pipe — bơm mức SYSTEM (điều khiển được cả VMware/UAC).');
+    log('inject', 'agent SYSTEM đã kết nối pipe INPUT — bơm mức SYSTEM (điều khiển được cả VMware/UAC).');
     sock.on('error', () => {});
-    // Agent GỬI NGƯỢC: khung JPEG màn khoá + trạng thái khoá. Gom byte rồi parse.
-    let lockBuf = Buffer.alloc(0);
-    sock.on('data', (chunk) => {
-      lockBuf = lockBuf.length ? Buffer.concat([lockBuf, chunk]) : chunk;
-      const { messages, rest } = parseLockStream(lockBuf);
-      lockBuf = rest;
-      for (const m of messages) {
-        if (!rendererPort) continue;
-        if (m.type === FRAME) {
-          // gửi ArrayBuffer (copy) sang renderer qua MessagePort
-          const ab = m.data.buffer.slice(m.data.byteOffset, m.data.byteOffset + m.data.byteLength);
-          try { rendererPort.postMessage({ type: 'lock-frame', data: ab }, [ab]); } catch (_) {}
-        } else if (m.type === STATUS) {
-          try { rendererPort.postMessage({ type: 'lock-status', locked: m.locked }); } catch (_) {}
-        }
-      }
-    });
     sock.on('close', () => {
       if (agentSocket === sock) agentSocket = null;
-      lockBuf = Buffer.alloc(0);
       log('inject', 'agent SYSTEM ngắt pipe — quay về nut-js.', 'err');
     });
   });
-  agentServer.on('error', (e) => log('inject', `pipe server lỗi: ${e && e.message}`, 'err'));
-  agentServer.listen(pipeName, () => {
-    log('inject', `mở pipe server ${pipeName}, đang khởi chạy agent SYSTEM…`);
-    const r = si.launchAgent(pipeName);
-    if (r && r.ok) log('inject', `agent SYSTEM đã chạy (pid=${r.pid}), chờ kết nối pipe…`);
-    else log('inject', `không khởi chạy được agent SYSTEM: ${r && r.error} — dùng nut-js.`, 'err');
+  agentServer.on('error', (e) => log('inject', `pipe input lỗi: ${e && e.message}`, 'err'));
+
+  // Pipe FRAMES: agent kết nối để GỬI khung màn khoá.
+  framesServer = net.createServer(wireFramesSocket);
+  framesServer.on('error', (e) => log('inject', `pipe frames lỗi: ${e && e.message}`, 'err'));
+
+  // Mở pipe FRAMES trước, rồi pipe INPUT, rồi mới chạy agent (để cả hai sẵn sàng).
+  framesServer.listen(framesName, () => {
+    agentServer.listen(pipeName, () => {
+      log('inject', `mở pipe server ${pipeName} (+frames), đang khởi chạy agent SYSTEM…`);
+      const r = si.launchAgent(pipeName);
+      if (r && r.ok) log('inject', `agent SYSTEM đã chạy (pid=${r.pid}), chờ kết nối pipe…`);
+      else log('inject', `không khởi chạy được agent SYSTEM: ${r && r.error} — dùng nut-js.`, 'err');
+    });
   });
 }
 
