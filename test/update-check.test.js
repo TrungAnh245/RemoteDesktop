@@ -69,6 +69,26 @@ test('summarizeRelease extracts version, asar url, notes', () => {
   assert.equal(s.notes, 'Sửa scroll');
 });
 
+test('summarizeRelease extracts agent url when present', () => {
+  const release = {
+    tag_name: 'v0.1.5',
+    assets: [
+      { name: 'app.asar', browser_download_url: 'https://x/app.asar' },
+      { name: 'inject-agent.exe', browser_download_url: 'https://x/inject-agent.exe' },
+    ],
+  };
+  const s = summarizeRelease(release);
+  assert.equal(s.agentUrl, 'https://x/inject-agent.exe');
+});
+
+test('summarizeRelease agentUrl is null when no agent asset', () => {
+  const release = {
+    tag_name: 'v0.1.4',
+    assets: [{ name: 'app.asar', browser_download_url: 'https://x/app.asar' }],
+  };
+  assert.equal(summarizeRelease(release).agentUrl, null);
+});
+
 test('summarizeRelease returns null when no asar asset', () => {
   assert.equal(summarizeRelease({ tag_name: 'v0.1.3', assets: [] }), null);
   assert.equal(summarizeRelease(null), null);

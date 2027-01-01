@@ -47,6 +47,9 @@
     return {
       version: String(release.tag_name || '').trim().replace(/^v/i, ''),
       asarUrl,
+      // Agent native (inject-agent.exe): có khi bản phát hành đổi agent. Null nếu
+      // không đính kèm -> updater chỉ tráo app.asar (tương thích bản cũ).
+      agentUrl: pickAsset(release, 'inject-agent.exe'),
       manifestUrl: pickAsset(release, 'manifest.json'),
       notes: release.body || '',
     };

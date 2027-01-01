@@ -19,8 +19,10 @@ if ! echo "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "Version phả
 
 # Đường dẫn tương đối (cwd = gốc repo) để node -e đọc đúng trên Git Bash/Windows.
 ASAR_REL="dist/win-unpacked/resources/app.asar"
+AGENT_REL="dist/win-unpacked/resources/app.asar.unpacked/native/system-inject/build/Release/inject-agent.exe"
 MAN_REL="dist/manifest.json"
 ASAR="$ROOT/$ASAR_REL"
+AGENT="$ROOT/$AGENT_REL"
 
 echo "== 1) bump package.json -> $VER =="
 node -e "const f='package.json';const p=require('./'+f);p.version='$VER';require('fs').writeFileSync(f,JSON.stringify(p,null,2)+'\n')"
@@ -29,13 +31,16 @@ echo "== 2) repack app.asar (đã gồm version mới) =="
 bash scripts/rebuild-app.sh >/dev/null
 test -f "$ASAR" || { echo "Không thấy app.asar sau repack"; exit 1; }
 
-echo "== 3) sha256 app.asar =="
+echo "== 3) sha256 app.asar + inject-agent.exe =="
 SHA="$(node -e "const c=require('crypto'),fs=require('fs');console.log(c.createHash('sha256').update(fs.readFileSync('$ASAR_REL')).digest('hex'))")"
-echo "   sha256=$SHA"
+echo "   asar sha256=$SHA"
+test -f "$AGENT" || { echo "Không thấy inject-agent.exe sau repack"; exit 1; }
+ASHA="$(node -e "const c=require('crypto'),fs=require('fs');console.log(c.createHash('sha256').update(fs.readFileSync('$AGENT_REL')).digest('hex'))")"
+echo "   agent sha256=$ASHA"
 
-echo "== 4) manifest.json =="
+echo "== 4) manifest.json (gồm agentSha256) =="
 MAN="$ROOT/$MAN_REL"
-node -e "require('fs').writeFileSync('$MAN_REL', JSON.stringify({version:'$VER',asarSha256:'$SHA',notes:process.argv[1]},null,2))" "$NOTES"
+node -e "require('fs').writeFileSync('$MAN_REL', JSON.stringify({version:'$VER',asarSha256:'$SHA',agentSha256:'$ASHA',notes:process.argv[1]},null,2))" "$NOTES"
 cat "$MAN"
 
 echo "== 5) commit + push (tác giả TrungAnh245) =="
@@ -67,6 +72,8 @@ echo "   release id=$RID"
 UP="https://uploads.github.com/repos/$REPO/releases/$RID/assets"
 echo "== 7) upload app.asar =="
 curl -sS -H "$AUTH" -H "Content-Type: application/octet-stream" --data-binary @"$ASAR" "$UP?name=app.asar" >/dev/null
+echo "== 7) upload inject-agent.exe =="
+curl -sS -H "$AUTH" -H "Content-Type: application/octet-stream" --data-binary @"$AGENT" "$UP?name=inject-agent.exe" >/dev/null
 echo "== 7) upload manifest.json =="
 curl -sS -H "$AUTH" -H "Content-Type: application/json" --data-binary @"$MAN" "$UP?name=manifest.json" >/dev/null
 

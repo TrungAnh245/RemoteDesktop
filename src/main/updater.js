@@ -91,6 +91,11 @@ async function checkForUpdate() {
 
 function asarPath() { return path.join(process.resourcesPath, 'app.asar'); }
 function pendingPath() { return path.join(process.resourcesPath, 'app.asar.pending'); }
+// Agent native nằm trong app.asar.unpacked (không bị tráo khi tráo asar) -> tráo riêng.
+function agentPath() {
+  return path.join(process.resourcesPath, 'app.asar.unpacked', 'native', 'system-inject', 'build', 'Release', 'inject-agent.exe');
+}
+function agentPendingPath() { return agentPath() + '.pending'; }
 
 // True if a downloaded-but-not-applied update is waiting (valid asar header).
 function hasPendingUpdate() {
@@ -105,9 +110,9 @@ function hasPendingUpdate() {
 // PowerShell helper: wait for THIS app (by pid) + any "Remote Desktop" straggler
 // to exit, then retry Move-Item until the asar is free (it's memory-mapped while
 // running, released a moment after exit), log the outcome, and relaunch elevated.
-function buildSwapScript(pending, asar, exePath, waitPid) {
+function buildSwapScript(pending, asar, exePath, waitPid, agentPending, agentDest) {
   const log = '$env:TEMP + "\\rd-update-log.txt"';
-  return [
+  const lines = [
     '$ErrorActionPreference = "SilentlyContinue"',
     `$log = ${log}`,
     'function L($m){ Add-Content -LiteralPath $log -Value ((Get-Date).ToString("HH:mm:ss") + " " + $m) }',
@@ -117,6 +122,10 @@ function buildSwapScript(pending, asar, exePath, waitPid) {
     // chờ nốt mọi tiến trình "Remote Desktop" còn giữ file (renderer/gpu)
     '$d = (Get-Date).AddSeconds(20)',
     'while ((Get-Process -Name "Remote Desktop") -and (Get-Date) -lt $d) { Start-Sleep -Milliseconds 300 }',
+    // agent SYSTEM (inject-agent.exe) giữ file exe của nó -> chờ/ép thoát trước khi tráo
+    '$da = (Get-Date).AddSeconds(15)',
+    'while ((Get-Process -Name "inject-agent") -and (Get-Date) -lt $da) { Start-Sleep -Milliseconds 300 }',
+    'try { Stop-Process -Name "inject-agent" -Force -ErrorAction SilentlyContinue } catch {}',
     'Start-Sleep -Milliseconds 800',
     // thử Move nhiều lần đến khi được (file vừa được giải phóng khỏi memory-map)
     '$ok = $false',
@@ -125,16 +134,33 @@ function buildSwapScript(pending, asar, exePath, waitPid) {
     '  catch { Start-Sleep -Milliseconds 500 }',
     '}',
     'L ("swap ok=" + $ok)',
+  ];
+  // Tráo luôn agent native nếu bản phát hành có (app.asar.unpacked không đổi khi
+  // tráo asar, nên agent phải tráo riêng, nếu không lock-screen/inject lệch phiên bản).
+  if (agentPending && agentDest) {
+    lines.push(
+      '$oka = $false',
+      'for ($i=0; $i -lt 60 -and -not $oka; $i++) {',
+      `  try { Move-Item -Force -LiteralPath '${agentPending}' -Destination '${agentDest}' -ErrorAction Stop; $oka = $true }`,
+      '  catch { Start-Sleep -Milliseconds 500 }',
+      '}',
+      'L ("agent swap ok=" + $oka)',
+    );
+  }
+  lines.push(
     // mở lại (elevated để giữ bơm SYSTEM). Helper vốn đã elevated -> không hỏi UAC.
     `Start-Process -FilePath '${exePath}' -Verb RunAs`,
     'L "relaunched"',
-  ].join('\r\n');
+  );
+  return lines.join('\r\n');
 }
 
 // Viết script ra đĩa và chạy TÁCH HẲN qua `cmd start` để nó sống sót khi app thoát.
-function spawnSwap(pending, waitPid) {
+// agentPending (tuỳ chọn): nếu có, tráo luôn inject-agent.exe.
+function spawnSwap(pending, waitPid, agentPending) {
   const scriptPath = path.join(os.tmpdir(), `rd-swap-${Date.now()}.ps1`);
-  fs.writeFileSync(scriptPath, buildSwapScript(pending, asarPath(), process.execPath, waitPid), 'utf8');
+  const agentDest = agentPending ? agentPath() : null;
+  fs.writeFileSync(scriptPath, buildSwapScript(pending, asarPath(), process.execPath, waitPid, agentPending, agentDest), 'utf8');
   const child = spawn('cmd.exe',
     ['/c', 'start', '', '/min', 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
       '-WindowStyle', 'Hidden', '-File', scriptPath],
@@ -169,15 +195,36 @@ async function applyUpdate(summary, onProgress) {
     throw new Error('File tải về không phải asar hợp lệ.');
   }
 
-  spawnSwap(pending, process.pid);
-  return { staged: true, sha };
+  // Agent native: tải + xác thực SHA256 (manifest.agentSha256) rồi stage .pending.
+  // Chỉ khi bản phát hành có đính kèm inject-agent.exe. MZ header ('M','Z') kiểm tra exe.
+  let agentPending = null;
+  if (summary.agentUrl) {
+    const ap = agentPendingPath();
+    try { if (fs.existsSync(ap)) fs.unlinkSync(ap); } catch (_) {}
+    const aSha = await httpsDownload(summary.agentUrl, ap);
+    let manifest = null;
+    if (summary.manifestUrl) { try { manifest = JSON.parse(await httpsGet(summary.manifestUrl)); } catch (_) {} }
+    const aHead = fs.readFileSync(ap).slice(0, 2);
+    const badExe = aHead.length < 2 || aHead[0] !== 0x4d || aHead[1] !== 0x5a; // 'MZ'
+    if (badExe || (manifest && !shaMatches(manifest.agentSha256, aSha))) {
+      try { fs.unlinkSync(ap); } catch (_) {}
+      // Không chặn cập nhật asar vì agent lỗi; chỉ bỏ qua tráo agent.
+    } else {
+      agentPending = ap;
+    }
+  }
+
+  spawnSwap(pending, process.pid, agentPending);
+  return { staged: true, sha, agent: !!agentPending };
 }
 
 // Hoàn tất một bản đã tải dở (app.asar.pending còn đó) — dùng khi lần tráo trước
 // không xong. Không tải lại, chỉ dựng helper tráo rồi thoát.
 function finishPendingUpdate() {
   if (!hasPendingUpdate()) throw new Error('Không có bản tải dở để hoàn tất.');
-  spawnSwap(pendingPath(), process.pid);
+  let agentPending = null;
+  try { if (fs.existsSync(agentPendingPath())) agentPending = agentPendingPath(); } catch (_) {}
+  spawnSwap(pendingPath(), process.pid, agentPending);
   return { staged: true };
 }
 
